@@ -4,7 +4,13 @@ import { getSessionActivity } from "@sessions/server/state/activity";
 import { listWorkers } from "@workers/server";
 import { channelAgentMetadataSchema } from "@channels/model";
 import { ChannelDatabase } from "./database";
-import { endWakeCommand, publishChannelChange, wakeDueChannelAgents } from "./index";
+import {
+  connectChannelPushServers,
+  endWakeCommand,
+  publishChannelChange,
+  wakeDueChannelAgents,
+} from "./index";
+import { closeAllChannelPushServers } from "./pushServers";
 import { startChannelPush } from "./push";
 import { isWakeCommandRunning, stopWakeCommand, stopWakeCommands } from "./wakeCommands";
 
@@ -29,8 +35,11 @@ export default async function startChannels(): Promise<VoidFunction> {
   const timer = setInterval(() => void wakeDueChannelAgents(), 60_000);
   timer.unref?.();
   const stopPush = startChannelPush();
+  for (const channel of (await channels.listChannels()).channels)
+    if (channel.directory) void connectChannelPushServers(channel);
   return () => {
     stopPush();
+    void closeAllChannelPushServers();
     unsubscribe();
     clearInterval(timer);
     return stopWakeCommands();

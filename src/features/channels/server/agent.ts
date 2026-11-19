@@ -4,20 +4,31 @@ import { getStateDatabase } from "@/server/database";
 import { channelAgentFromWorker, type ChannelAgentContext } from "@channels/model/worker";
 import { ChannelDatabase } from "./database";
 import { channelLeadTools, channelMemberTools } from "./tools";
+import { channelPushServerAgentConfiguration } from "./pushServers";
+import { wakeChannelLeadWithPushEvent } from "./index";
 
 export async function getChannelAgentConfiguration(worker: Extract<Worker, { type: "channel" }>) {
   const channel = await new ChannelDatabase(await getStateDatabase()).getChannel(worker.channelId);
   if (!channel) throw new Error("Channel agent is incomplete.");
   const agent = channelAgentFromWorker(worker);
   const model = agent.isLead ? channel.model : agent.model;
+  // Only the lead hears its Channel's push servers, so only the lead answers through them.
+  const push = agent.isLead
+    ? await channelPushServerAgentConfiguration(channel, wakeChannelLeadWithPushEvent)
+    : { tools: [] };
   return {
     // Every wake depends on these, so they never wait behind tool search.
-    tools: (agent.isLead ? channelLeadTools : channelMemberTools).map((tool) => ({
-      ...tool,
-      alwaysLoad: true,
-    })),
+    tools: [
+      ...(agent.isLead ? channelLeadTools : channelMemberTools).map((tool) => ({
+        ...tool,
+        alwaysLoad: true,
+      })),
+      ...push.tools,
+    ],
     directory: channel.directory,
-    additionalInstructions: buildChannelAgentInstructions(agent, channel),
+    additionalInstructions: [buildChannelAgentInstructions(agent, channel), push.instructions]
+      .filter(Boolean)
+      .join("\n\n"),
     disableMemory: true as const,
     ...(model ? { model } : {}),
   };

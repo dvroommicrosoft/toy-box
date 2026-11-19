@@ -41,6 +41,11 @@ import { deleteChannelFiles, storeChannelAttachments, storeChannelAvatar } from 
 import { publishChannelEvent, releaseChannelEvents } from "./eventLog";
 import { messagePeerChannelLead, type PeerLeadMessageInput } from "./peers";
 import { publishChannelNotification } from "./push";
+import {
+  closeChannelPushServers,
+  ensureChannelPushServers,
+  type PushServerEvent,
+} from "./pushServers";
 import { runWakeCommand, wakeCommandOutput } from "./wakeCommands";
 
 const CHANNEL_MESSAGE_LIMIT = 100;
@@ -119,6 +124,7 @@ export async function updateChannel(channelId: string, { avatar, ...input }: Upd
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.updateChannel(channelId, { ...input, avatar: stored });
   publishChannelChange(change);
+  void connectChannelPushServers(change.channel);
   return change.channel;
 }
 
@@ -150,6 +156,7 @@ export async function createChannel(input: CreateChannelInput): Promise<ChannelC
       return channel;
     },
   });
+  void connectChannelPushServers(channel);
   return channel;
 }
 
@@ -157,6 +164,7 @@ export async function editChannel(input: EditChannelInput): Promise<ChannelCatal
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.editChannel(input);
   publishChannelChange(change);
+  void connectChannelPushServers(change.channel);
   if (change.purposeChanged) {
     void wakeQuietly(change.channel.id, { type: "channel_message", senderName: "the user" });
   }
@@ -168,6 +176,7 @@ export async function deleteChannel(channelId: string): Promise<boolean> {
   const agentIds = await database.deleteChannel(channelId);
   if (!agentIds) return false;
   releaseChannelEvents(channelId);
+  void closeChannelPushServers(channelId);
   deleteSavedDraft(`channel:${channelId}`);
   broadcast({ type: "channel.deleted", channelId });
   const cleanup = await Promise.allSettled(agentIds.map((id) => deleteWorker(id)));
@@ -617,6 +626,19 @@ export function publishChannelChange({ channelId, events, channel }: ChannelChan
     }
   }
   if (channel) broadcast({ type: "channel.upserted", channel: catalogEntry(channel) });
+}
+
+/** Connects the push servers the Channel's directory names, so their events wake its lead even
+ *  before the lead next runs. */
+export function connectChannelPushServers(channel: { id: string; directory?: string }) {
+  return ensureChannelPushServers(channel, wakeChannelLeadWithPushEvent);
+}
+
+/** Wakes a Channel's lead, whose Session ID is its Channel's, with an event from its push server. */
+export function wakeChannelLeadWithPushEvent(channelId: string, event: PushServerEvent): void {
+  void wakeChannelAgent(channelId, { type: "channel_push_event", ...event }).catch(
+    (error: unknown) => console.error(`Channel ${channelId}: push event not delivered:`, error),
+  );
 }
 
 async function wakeChannelAgent(

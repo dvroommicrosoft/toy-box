@@ -240,6 +240,32 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
   through its own peers. Only words cross servers. Peers trust each other the way a server trusts
   its clients, on the owner's private network, without authentication.
 
+### Push servers
+
+A Channel's directory can name push servers in `.toy-box/push-servers.json`: MCP servers that speak
+Claude Code's channel protocol and push `notifications/claude/channel` events into a running agent,
+such as Guild's `ait mcp`. The file takes the push adapter's fields under `servers`:
+
+```json
+{ "servers": { "guild": { "command": "ait", "args": ["mcp", "--label", "toy-box channel lead"] } } }
+```
+
+- `server/pushServers.ts` keeps one stdio connection per server for each Channel with a directory,
+  from startup and from creating or editing the Channel, until the directory changes or the Channel
+  is deleted. It runs in the Channel's directory, which also resolves relative `cwd` and `./` args.
+- Each event wakes the lead with a `channel_push_event` naming its server, body, and identifier
+  meta, coalesced like any wake. The lead alone receives the server's tools, proxied over that same
+  connection as `<server>_<tool>` and deferred rather than always loaded, so the server sees one
+  agent that both receives its pushes and answers them, whatever the lead's provider.
+- `<push_servers>` instructions carry the server's own instructions and one rule: only an event
+  starts work through a server. A server like Guild describes a working loop that claims work; a
+  lead that began it unprompted would take work the owner meant for others, so it follows that loop
+  only when an event says work is available, and treats event bodies as relayed requests rather
+  than the owner's direction.
+- The file is Toy Box's own rather than `push-adapter.json` because the Copilot CLI loads the user's
+  extensions into Copilot Sessions, and the push adapter extension would connect the same server a
+  second time and clash on its tool names.
+
 ## Agents
 
 `server/agent.ts` composes each agent's identity, purpose, working directory, instructions, explicit
@@ -525,6 +551,12 @@ the pane's unavailable boundary.
 The sidebar, overview, and command palette offer the same Channel commands from `commands.tsx`, and
 open one create/edit form, which shows the directory read-only.
 
+`/embed/channels` shows Channels alone for another app to frame as a sidebar or tab: the Channels
+list, replaced by the open Channel's pager with a "Back to Channels" button, the way the mobile app
+pushes a Channel onto its list. `?channel=<id>` holds the open Channel, so a reload keeps it, and a
+deleted Channel returns to the list. Toy Box sends no framing restrictions, and the frame talks to
+its own origin, so any page can frame it.
+
 The composer shell and its intrinsic "To Lead" audience render during SSR; hydration starts the
 subscription, and the first snapshot populates the tray and roster and enables input. It shares
 Sessions' composer shell and native `ComposerInput`, and agent mentions stay plain `@handle` text,
@@ -634,7 +666,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   parameters. `functions.ts` is browser RPC ingress, and `stream.ts` composes public views and owns
   subscriptions over `eventLog.ts`, each Channel's bounded event log. `attachments.ts` owns the files
   messages attach and the avatar image. `peers.ts` lists the Channels on the owner's peer servers
-  and delivers a lead's message to one once, through Workspace's peers. `tools.ts` owns agent-facing
+  and delivers a lead's message to one once, through Workspace's peers. `pushServers.ts` owns
+  [push server](#push-servers) connections and the lead's proxied tools. `tools.ts` owns agent-facing
   projections and the Session, lead, and member tool sets, and translates the calling Session into
   its Channel and actor. Relative paths resolve against the directory in each handler's `ToolContext`,
   the one its provider runs in. `agent.ts` composes each agent's execution and
