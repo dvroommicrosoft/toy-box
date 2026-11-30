@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,5 +98,27 @@ test("the lead receives a server's tools and instructions, and its pushes as eve
     ]);
   } finally {
     await Bun.file(join(import.meta.dir, ".fake-push-server.ts")).delete();
+  }
+});
+
+test("a server that stops while starting is reported with what it wrote to stderr", async () => {
+  const directory = await channelDirectory({
+    servers: {
+      broken: {
+        command: process.execPath,
+        args: ["-e", "console.error('token refused'); process.exit(40)"],
+      },
+    },
+  });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { tools } = await channelPushServerAgentConfiguration(
+      { id: "channel-2", directory },
+      () => {},
+    );
+    expect(tools).toEqual([]);
+    expect(String(logged.mock.calls[0]?.[1])).toContain("token refused");
+  } finally {
+    logged.mockRestore();
   }
 });

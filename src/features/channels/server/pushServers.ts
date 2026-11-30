@@ -175,6 +175,8 @@ async function connectAll(
   });
 }
 
+const STDERR_TAIL_LENGTH = 2000;
+
 async function connect(
   channelId: string,
   definition: PushServerDefinition,
@@ -185,7 +187,12 @@ async function connect(
     args: definition.args,
     env: { ...(process.env as Record<string, string>), ...definition.env },
     cwd: definition.cwd,
-    stderr: "ignore",
+    stderr: "pipe",
+  });
+  // A server explains why it stopped on stderr, so keep its last words for a failed start.
+  let stderrTail = "";
+  transport.stderr?.on("data", (chunk: Buffer) => {
+    stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_LENGTH);
   });
   const client = new Client({ name: "toy-box", version: "1.0.0" }, { capabilities: {} });
   client.setNotificationHandler(channelNotificationSchema, ({ params }) =>
@@ -205,7 +212,12 @@ async function connect(
       });
     }
   };
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    const output = stderrTail.trim();
+    throw output ? new Error(`${String(error)}\n${output}`, { cause: error }) : error;
+  }
   if (!client.getServerCapabilities()?.experimental?.[CHANNEL_CAPABILITY]) {
     console.warn(
       `Channel ${channelId}: push server ${definition.name} doesn't declare ${CHANNEL_CAPABILITY}, so it may never push.`,
