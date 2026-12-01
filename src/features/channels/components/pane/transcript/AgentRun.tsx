@@ -47,7 +47,7 @@ function AgentMessage({
   entry: AgentRunEntry;
   agent: ChannelAgentIdentity;
 }) {
-  const { reply, answer, bookmarks } = useChannelPane();
+  const { reply, replyToRequest, answer, bookmarks } = useChannelPane();
   const textRef = useRef<HTMLDivElement>(null);
   const { collapsed, clamped, toggle } = useShowMore(textRef, message.content, collapsible);
   const attachments = message.attachments ?? [];
@@ -94,7 +94,10 @@ function AgentMessage({
               <ShowMore {...toggle} className={cn(clamped && "absolute bottom-2 left-3.5 mt-0")} />
             )}
             {request === "pending" && message.replies && (
-              <RequestReplies replies={message.replies} onReply={answer} />
+              <RequestReplies
+                replies={message.replies}
+                onReply={(content) => answer(message.sequence, content)}
+              />
             )}
           </div>
           <div
@@ -111,8 +114,14 @@ function AgentMessage({
                       variant="ghost"
                       size="icon-xs"
                       className={cn("text-muted-foreground hover:text-foreground", onHover)}
-                      aria-label={`Reply to ${agent.name}`}
-                      onClick={() => reply(agent)}
+                      aria-label={
+                        request === "pending"
+                          ? `Reply to request ${message.sequence}`
+                          : `Reply to ${agent.name}`
+                      }
+                      onClick={() =>
+                        request === "pending" ? replyToRequest(message.sequence) : reply(agent)
+                      }
                     >
                       <Reply aria-hidden />
                     </Button>

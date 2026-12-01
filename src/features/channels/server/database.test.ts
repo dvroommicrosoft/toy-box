@@ -113,13 +113,13 @@ describe("channel attention", () => {
     for (let index = 0; index < 105; index++) await post(`Update ${index}`);
     const snapshot = await channels.getSnapshot(channel.id, 100);
     expect(snapshot?.messages).toHaveLength(100);
-    expect(snapshot?.request).toMatchObject({ content: "What should we do next?" });
+    expect(snapshot?.requests.at(-1)).toMatchObject({ content: "What should we do next?" });
     expect((await channels.listChannels()).channels[0]).toMatchObject({
       completedSequence: 1,
       requestSequence: 2,
     });
     await ask("Which follow-up should we prioritize?");
-    expect((await channels.getSnapshot(channel.id, 1))?.request).toMatchObject({
+    expect((await channels.getSnapshot(channel.id, 1))?.requests.at(-1)).toMatchObject({
       content: "Which follow-up should we prioritize?",
     });
   });
@@ -139,12 +139,42 @@ describe("channel attention", () => {
       channel: { requestSequence: null },
     });
     expect(reply.channel).toEqual((await channels.getChannel(channel.id))!);
-    expect((await channels.getSnapshot(channel.id, 1))?.request).toBeNull();
+    expect((await channels.getSnapshot(channel.id, 1))?.requests).toEqual([]);
     expect(
       (await channels.listMessagesAfter(channel.id)).filter(
         ({ sender }) => sender.type === "system",
       ),
     ).toEqual([done]);
+  });
+
+  test("multiple requests remain open independently, and plain replies answer only one when unique", async () => {
+    const { channels, channel, post, ask } = await setup();
+    const first = await ask("Choose a color.");
+    const second = await ask("Choose a shape.");
+
+    const unlinked = await post("A note for both.", { type: "user" });
+    expect(unlinked.message.answersRequestSequence).toBeNull();
+    expect(
+      (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
+    ).toEqual([first.sequence, second.sequence]);
+
+    const answeredSecond = await channels.appendMessage({
+      id: crypto.randomUUID(),
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Circle.",
+      answersRequestSequence: second.sequence,
+    });
+    expect(answeredSecond.message.answersRequestSequence).toBe(second.sequence);
+    expect(answeredSecond.channel.requestSequence).toBe(first.sequence);
+    expect(
+      (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
+    ).toEqual([first.sequence]);
+
+    const answeredFirst = await post("Blue.", { type: "user" });
+    expect(answeredFirst.message.answersRequestSequence).toBe(first.sequence);
+    expect(answeredFirst.channel.requestSequence).toBeNull();
+    expect((await channels.getSnapshot(channel.id, 100))?.requests).toEqual([]);
   });
 
   test("your message reads the channel through itself", async () => {

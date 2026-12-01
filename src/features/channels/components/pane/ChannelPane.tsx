@@ -73,12 +73,15 @@ function ChannelContent({
         lead,
         members,
         agents,
+        requests: state?.requests ?? [],
         agent: (id) => channelAgentIdentity(agents, id),
         presence,
         bookmarks: state?.bookmarks ?? [],
         bookmark: (sequence, bookmarked) => bookmark({ channelId, sequence, bookmarked }),
         reply: (agent) => composerRef.current?.reply(agent),
-        answer: (content) => void send({ content }).catch(console.error),
+        replyToRequest: (sequence) => composerRef.current?.replyToRequest(sequence),
+        answer: (sequence, content) =>
+          void send({ content, answersRequestSequence: sequence }).catch(console.error),
         mention: () => composerRef.current?.mention(),
         openArtifactLink: (href) => {
           const artifact =

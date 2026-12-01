@@ -55,6 +55,7 @@ type RowContext = {
   lead: ChannelAgent;
   members: readonly ChannelAgent[];
   bookmarks: readonly number[];
+  pendingRequestSequences?: readonly number[];
   latestUserSequence: number;
 };
 
@@ -70,6 +71,7 @@ export function transcriptRows(
     lead,
     members,
     bookmarks = [],
+    pendingRequestSequences,
     unreadAfter,
     view = "all",
   }: {
@@ -85,6 +87,7 @@ export function transcriptRows(
     lead,
     members,
     bookmarks,
+    pendingRequestSequences,
     latestUserSequence: messages.reduce(
       (latest, { sender, sequence }) =>
         sender.type === "user" ? Math.max(latest, sequence) : latest,
@@ -185,10 +188,10 @@ function agentRunEntry(
   context: RowContext,
   previous?: AgentRunEntry,
 ): AgentRunEntry {
-  const { lead, members, latestUserSequence } = context;
+  const { lead, members, pendingRequestSequences, latestUserSequence } = context;
   const addressee = addresseeOf(message, context);
   const request: ChannelRequestState | undefined = message.request
-    ? message.sequence > latestUserSequence
+    ? (pendingRequestSequences?.includes(message.sequence) ?? message.sequence > latestUserSequence)
       ? "pending"
       : "acknowledged"
     : undefined;

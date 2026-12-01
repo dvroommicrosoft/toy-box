@@ -25,7 +25,7 @@ export function reduceChannelState(
     state.bookmarks = event.bookmarks;
   } else if (event.type === "reaction") {
     state.messages = state.messages.map((message) => reduceChannelReaction(message, event));
-    if (state.request) state.request = reduceChannelReaction(state.request, event);
+    state.requests = state.requests.map((request) => reduceChannelReaction(request, event));
   } else if (event.type === "message") {
     const { message } = event;
     state.messages = upsertMessage(state.messages, keepSentImages(state.messages, message));
@@ -48,11 +48,22 @@ export function reduceChannelState(
       }
     }
   }
-  if (state.channel.requestSequence !== previous.channel.requestSequence) {
-    state.request =
-      event.type === "message" && !isChannelSystemMessage(event.message) && event.message.request
-        ? event.message
-        : null;
+  if (event.type === "message") {
+    if (!isChannelSystemMessage(event.message)) {
+      if (event.message.request) state.requests = [...state.requests, event.message];
+      if (event.message.sender.type === "user") {
+        if (event.message.answersRequestSequence != null) {
+          state.requests = state.requests.filter(
+            ({ sequence }) => sequence !== event.message.answersRequestSequence,
+          );
+        } else if (event.message.answersRequestSequence === undefined) {
+          state.requests = state.requests.filter(
+            ({ sequence }) => sequence > event.message.sequence,
+          );
+        }
+      }
+    }
+    state.channel.requestSequence = state.requests.at(-1)?.sequence ?? null;
   }
   return state;
 }
@@ -74,11 +85,21 @@ export function reduceChannel(channel: Channel, event: ChannelEvent): Channel {
         updatedAt: message.timestamp,
       };
       if (!isChannelSystemMessage(message)) {
-        if (message.sender.type === "user") {
+        if (message.sender.type === "user" && message.answersRequestSequence === undefined) {
           // Sending reads the Channel, wherever you send from, as opening it would.
           return {
             ...next,
             requestSequence: null,
+            seenThrough: Math.max(channel.seenThrough, message.sequence),
+          };
+        }
+        if (message.sender.type === "user") {
+          return {
+            ...next,
+            requestSequence:
+              message.answersRequestSequence === channel.requestSequence
+                ? null
+                : channel.requestSequence,
             seenThrough: Math.max(channel.seenThrough, message.sequence),
           };
         }

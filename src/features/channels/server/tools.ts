@@ -182,7 +182,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .boolean()
       .optional()
       .describe(
-        "Flags this message as needing the user's decision, context, or action until the user next posts.",
+        "Flags this message as needing the user's decision, context, or action until a user message answers this request.",
       ),
     replies: channelRepliesSchema
       .optional()
@@ -196,7 +196,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
 
 const sendChannelMessageTool = defineTool("send_channel_message", {
   description:
-    "Publishes a Markdown channel message without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody.",
+    "Publishes a Markdown channel message without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody. When request is true, the result includes requestId, which is the question's sequence.",
   parameters: sendChannelMessageParameters,
   handler: async (
     { attachments, ...input }: z.output<typeof sendLeadMessageParameters>,
@@ -213,7 +213,10 @@ const sendChannelMessageTool = defineTool("send_channel_message", {
       },
       { type: "agent", agentId: sessionId },
     );
-    return { sequence: message.sequence };
+    return {
+      sequence: message.sequence,
+      ...(input.request && { requestId: message.sequence }),
+    };
   },
 });
 
@@ -477,8 +480,26 @@ function channelReadForTool(
       }),
     };
   });
+  const requests = result.requests.map(({ id, sequence, sender, attachments, ...request }) => ({
+    ...request,
+    requestId: sequence,
+    sender: who(sender),
+    ...(agentId &&
+      request.reactions && {
+        reactions: request.reactions.map(({ agentId, reaction }) => ({
+          agent: handle({ type: "agent", agentId }),
+          reaction,
+        })),
+      }),
+    ...(attachments && {
+      attachments: attachments.map(({ name }) =>
+        channelAttachmentPath(result.channel.id, id, name),
+      ),
+    }),
+  }));
   return {
     ...channelReadContextForTool(result, detail, handle, agentId),
+    requests,
     messages,
     hasMore: result.hasMore,
   };

@@ -46,7 +46,14 @@ export function ChannelRequestPreview({
         {request.replies && (
           <RequestReplies
             replies={request.replies}
-            onReply={(content) => post({ channelId, id: generateUUID(), content })}
+            onReply={(content) =>
+              post({
+                channelId,
+                id: generateUUID(),
+                content,
+                answersRequestSequence: request.sequence,
+              })
+            }
           />
         )}
       </PreviewCardContent>

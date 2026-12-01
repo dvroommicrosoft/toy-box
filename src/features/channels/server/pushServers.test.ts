@@ -122,3 +122,18 @@ test("a server that stops while starting is reported with what it wrote to stder
     logged.mockRestore();
   }
 });
+
+test("a server that failed to start is retried by the next call", async () => {
+  const directory = await channelDirectory({
+    servers: { broken: { command: process.execPath, args: ["-e", "process.exit(40)"] } },
+  });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const channel = { id: "channel-3", directory };
+    await channelPushServerAgentConfiguration(channel, () => {});
+    await channelPushServerAgentConfiguration(channel, () => {});
+    expect(logged).toHaveBeenCalledTimes(2);
+  } finally {
+    logged.mockRestore();
+  }
+});

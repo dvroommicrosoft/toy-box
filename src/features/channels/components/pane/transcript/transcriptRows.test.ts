@@ -223,6 +223,21 @@ describe("agent run entries", () => {
     );
     expect(requests).toEqual(["acknowledged", "pending"]);
   });
+
+  test("a reply reference acknowledges only its request", () => {
+    const first = { ...agentPost(1, "lead"), request: true as const };
+    const second = { ...agentPost(2, "lead"), request: true as const };
+    const messages = [first, second, { ...userPost(3), answersRequestSequence: first.sequence }];
+    const rows = transcriptRows(messages, {
+      lead,
+      members,
+      pendingRequestSequences: [second.sequence],
+    });
+    const requests = rows.flatMap((row) =>
+      row.type === "agent" ? row.entries.map(({ request }) => request) : [],
+    );
+    expect(requests).toEqual(["acknowledged", "pending"]);
+  });
 });
 
 describe("your messages view", () => {

@@ -135,4 +135,15 @@ export default [
     )
     WHERE id IN (SELECT id FROM owners);
   `,
+  `
+    ALTER TABLE channel_messages
+      ADD COLUMN answering_request_sequence INTEGER;
+    ALTER TABLE channel_messages
+      ADD COLUMN answer_reference_recorded INTEGER NOT NULL DEFAULT 0
+        CHECK (answer_reference_recorded IN (0, 1));
+
+    CREATE INDEX IF NOT EXISTS idx_channel_messages_answering_request
+      ON channel_messages(channel_id, answering_request_sequence)
+      WHERE answering_request_sequence IS NOT NULL;
+  `,
 ];

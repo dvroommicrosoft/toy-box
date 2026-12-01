@@ -87,11 +87,11 @@ test("snapshots expose public Channel facts without private worker metadata", as
     ({ content }) => typeof content === "object" && content.type === "artifact_shared",
   );
   expect(share).toMatchObject({ content: { artifact } });
-  expect<ChannelMessage | null | undefined>(snapshot?.request).toEqual(
+  expect<ChannelMessage | undefined>(snapshot?.requests[0]).toEqual(
     snapshot?.messages.find(({ id }) => id === "images"),
   );
   const folder = `/api/serve/machine${homedir()}/.toy-box/channels/${channel.id}/attachments/images`;
-  expect(snapshot?.request).toMatchObject({
+  expect(snapshot?.requests[0]).toMatchObject({
     attachments: [
       { name: "a #1.png", url: `${folder}/a%20%231.png`, mimeType: "image/png" },
       { name: "flow.mov", url: `${folder}/flow.mov`, mimeType: "video/quicktime" },
@@ -138,7 +138,7 @@ test("a reply committed after the durable read cannot advance the snapshot beyon
   expect(snapshot.channel.latestSequence).toBe(before.latestSequence);
   expect(snapshot.messages.at(-1)?.sequence).toBe(snapshot.channel.latestSequence);
   expect(snapshot.channel.requestSequence).toBe(1);
-  expect(snapshot.request?.id).toBe(request.message.id);
+  expect(snapshot.requests.at(-1)?.id).toBe(request.message.id);
   expect(snapshot.messages.some(({ id }) => id === "interleaved-reply")).toBe(false);
   expect(await channels.getChannel(channel.id)).toMatchObject({
     latestSequence: before.latestSequence + 1,

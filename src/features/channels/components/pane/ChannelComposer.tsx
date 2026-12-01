@@ -2,7 +2,7 @@ import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMa
 import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui/preview-card";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
-import { useImperativeHandle, type RefObject } from "react";
+import { useImperativeHandle, useState, type RefObject } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletionMenu";
@@ -22,6 +22,7 @@ import {
 import { channelMutations } from "@channels/mutations";
 import { useRevealFile } from "@files/useRevealFile";
 import { ComposerTray } from "@sessions/components/outputs/ComposerTray";
+import { RequestReplies } from "@channels/components/RequestReplies";
 import { useSavedDraft } from "@workspace/hooks/useSavedDraft";
 import { Composer, ComposerSendButton } from "@/shared/composers/Composer";
 import { useComposerDraft } from "@/shared/composers/useComposerDraft";
@@ -36,6 +37,8 @@ import { WorkspacePreview } from "@sessions/components/outputs/WorkspacePreview"
 export type ChannelComposerHandle = {
   /** Addresses the draft to an agent by mentioning it first. */
   reply: (agent: ChannelAgent) => void;
+  /** Addresses the draft to a request. */
+  replyToRequest: (sequence: number) => void;
   /** Begins a mention, so its menu can address or add an agent. */
   mention: () => void;
 };
@@ -51,7 +54,9 @@ export function ChannelComposer({
   channelId: string;
   state?: ChannelState;
   handleRef: RefObject<ChannelComposerHandle | null>;
-  onSubmit: (message: Pick<PostChannelMessageInput, "content" | "attachments">) => Promise<unknown>;
+  onSubmit: (
+    message: Pick<PostChannelMessageInput, "content" | "attachments" | "answersRequestSequence">,
+  ) => Promise<unknown>;
   /** Shows a message in the transcript, loading older history through it first when needed. */
   onShowMessage: (sequence: number) => void;
   onLoadPrevious: (throughSequence: number) => void;
@@ -59,15 +64,24 @@ export function ChannelComposer({
   const openArtifact = useRevealFile();
   const channel = state?.channel;
   const diff = channelTasksDiff(channel?.tasks ?? []);
-  const request = state?.request;
+  const requests = state?.requests ?? [];
   const needsReply = channel ? channelHasPendingRequest(channel) : false;
+  const [answeringRequestSequence, setAnsweringRequestSequence] = useState<number>();
   const { lead, members, agents, bookmarks } = useChannelPane();
   const artifacts = channelArtifactsNewestFirst(state?.artifacts ?? []).map(
     ({ file, title, sharedAt }) => ({ file, label: title, time: Date.parse(sharedAt) }),
   );
   const draft = useComposerDraft({
     ...useSavedDraft(`channel:${channelId}`),
-    onSend: onSubmit,
+    onSend: async (message) => {
+      await onSubmit({
+        ...message,
+        ...(answeringRequestSequence !== undefined
+          ? { answersRequestSequence: answeringRequestSequence }
+          : {}),
+      });
+      setAnsweringRequestSequence(undefined);
+    },
     disabled: !state,
   });
   const createMember = useMutation(channelMutations.createMember());
@@ -77,13 +91,17 @@ export function ChannelComposer({
     sender: { type: "user" },
     lead,
     members,
-    acknowledgedRequest: needsReply,
+    acknowledgedRequest: answeringRequestSequence !== undefined || requests.length === 1,
   });
 
   useImperativeHandle(handleRef, () => ({
     reply: (agent) => {
       const mention = `@${agentHandleFromName(agent.name)} `;
       if (!draft.value.startsWith(mention)) draft.setValue(`${mention}${draft.value}`);
+      draft.focus();
+    },
+    replyToRequest: (sequence) => {
+      setAnsweringRequestSequence(sequence);
       draft.focus();
     },
     mention: () => {
@@ -138,9 +156,28 @@ export function ChannelComposer({
       controls={
         <>
           <ChannelAudience audience={audience} agentCount={agents.length} />
-          {request && (
-            <InputNeeded request={request} onShow={() => onShowMessage(request.sequence)} />
+          {answeringRequestSequence !== undefined && (
+            <button
+              type="button"
+              className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400"
+              onClick={() => setAnsweringRequestSequence(undefined)}
+            >
+              Replying to question #{answeringRequestSequence} · Clear
+            </button>
           )}
+          {requests.map((request) => (
+            <InputNeeded
+              key={request.sequence}
+              request={request}
+              onShow={() => onShowMessage(request.sequence)}
+              onAnswer={(content) =>
+                void onSubmit({
+                  content,
+                  answersRequestSequence: request.sequence,
+                }).catch(console.error)
+              }
+            />
+          ))}
         </>
       }
       actions={<ComposerSendButton draft={draft} label="Send message" />}
@@ -206,9 +243,11 @@ function ChannelAudience({
 function InputNeeded({
   request,
   onShow,
+  onAnswer,
 }: {
   request: ChannelConversationMessage;
   onShow: () => void;
+  onAnswer: (content: string) => void;
 }) {
   return (
     <PreviewCard>
@@ -218,7 +257,7 @@ function InputNeeded({
         className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs hover:bg-muted"
       >
         <RunningIndicator waiting className="size-3.5" />
-        Input needed
+        Input needed · #{request.sequence}
       </PreviewCardTrigger>
       <PreviewCardContent
         side="top"
@@ -231,6 +270,7 @@ function InputNeeded({
             <AttachmentGallery attachments={request.attachments} />
           </div>
         )}
+        {request.replies && <RequestReplies replies={request.replies} onReply={onAnswer} />}
       </PreviewCardContent>
     </PreviewCard>
   );

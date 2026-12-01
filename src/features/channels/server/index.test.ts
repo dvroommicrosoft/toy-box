@@ -361,6 +361,36 @@ test("an Agent attaches files relative to the directory its provider runs in", a
   });
 });
 
+test("a request message returns its sequence as the request id and answers carry that reference", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Questions", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+
+  const question = await invokeTool(
+    "send_channel_message",
+    { content: "Which direction?", request: true },
+    channel.id,
+    true,
+  );
+  expect(question).toEqual({ sequence: 1, requestId: 1 });
+  expect((await invokeTool("read_channel", {}, channel.id, true)).requests).toMatchObject([
+    { requestId: question.requestId, content: "Which direction?" },
+  ]);
+
+  await channels.appendMessage({
+    id: "answer",
+    channelId: channel.id,
+    sender: { type: "user" },
+    content: "East.",
+    answersRequestSequence: question.requestId,
+  });
+  const read = await invokeTool("read_channel", {}, channel.id, true);
+  expect(read.messages.at(-1)).toMatchObject({
+    sequence: 2,
+    answersRequestSequence: question.requestId,
+  });
+});
+
 test("a user's uploads become Channel files that clients resolve", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Uploads", ...CHANNEL_DEFAULTS });

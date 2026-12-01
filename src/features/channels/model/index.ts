@@ -63,7 +63,7 @@ export type Channel = {
   preview?: Preview;
   latestSequence: number;
   seenThrough: number;
-  /** Transcript-derived: reading acknowledges completed tasks; user replies acknowledge requests. */
+  /** Transcript-derived: reading acknowledges completed tasks; request replies acknowledge requests. */
   completedSequence: number | null;
   requestSequence: number | null;
   updatedAt: string;
@@ -422,8 +422,10 @@ type ChannelMessageBase = {
 export type ChannelConversationMessage = ChannelMessageBase & {
   sender: ChannelActor;
   content: string;
-  /** The lead asks for the user's response; a later user message acknowledges it. */
+  /** The lead asks for the user's response until a user message references this sequence. */
   request?: true;
+  /** The request this user message answers; null means it was explicitly sent without an answer. */
+  answersRequestSequence?: number | null;
   /** Suggested answers to a request, which the user can post with one click. */
   replies?: string[];
   attachments?: AttachmentReference[];
@@ -453,8 +455,8 @@ export type ChannelState = {
   lead: ChannelLead;
   members: ChannelMember[];
   messages: ChannelMessage[];
-  /** The newest unanswered public request, including one outside the message window. */
-  request: ChannelConversationMessage | null;
+  /** All unanswered public requests, oldest first, including those outside the message window. */
+  requests: ChannelConversationMessage[];
   /** The sequences of messages the user bookmarked, in order; private to the user. */
   bookmarks: number[];
   /** Oldest first. */
@@ -553,6 +555,7 @@ export const postChannelMessageInputSchema = z
     channelId: durableIdSchema,
     content: channelMessageTextSchema,
     attachments: attachmentsSchema.optional(),
+    answersRequestSequence: z.number().int().positive().optional(),
   })
   .strict()
   .refine(({ content, attachments }) => content.length > 0 || (attachments?.length ?? 0) > 0, {

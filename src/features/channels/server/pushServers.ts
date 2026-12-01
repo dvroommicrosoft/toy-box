@@ -96,6 +96,8 @@ type ChannelConnections = {
   /** The directory these connections were read from; another directory replaces them. */
   directory: string;
   ready: Promise<Connection[]>;
+  /** Set once a server failed to start, so the next call reconnects them all. */
+  incomplete?: boolean;
 };
 
 /** Each Channel's connections, shared across dev reloads so a reload never starts a second set. */
@@ -111,7 +113,8 @@ export function ensureChannelPushServers(
   onEvent: (channelId: string, event: PushServerEvent) => void,
 ): Promise<Connection[]> {
   const current = connections.get(channel.id);
-  if (current && current.directory === channel.directory) return current.ready;
+  if (current && current.directory === channel.directory && !current.incomplete)
+    return current.ready;
   if (current) void closeConnections(current);
   if (!channel.directory) {
     connections.delete(channel.id);
@@ -119,7 +122,10 @@ export function ensureChannelPushServers(
   }
   const entry: ChannelConnections = {
     directory: channel.directory,
-    ready: connectAll(channel.id, channel.directory, onEvent),
+    ready: connectAll(channel.id, channel.directory, onEvent).then(({ live, complete }) => {
+      if (!complete) entry.incomplete = true;
+      return live;
+    }),
   };
   connections.set(channel.id, entry);
   return entry.ready;
@@ -154,18 +160,18 @@ async function connectAll(
   channelId: string,
   directory: string,
   onEvent: (channelId: string, event: PushServerEvent) => void,
-): Promise<Connection[]> {
+): Promise<{ live: Connection[]; complete: boolean }> {
   let definitions: PushServerDefinition[];
   try {
     definitions = readPushServerDefinitions(directory);
   } catch (error) {
     console.error(`Channel ${channelId}: unreadable push server config in ${directory}:`, error);
-    return [];
+    return { live: [], complete: false };
   }
   const settled = await Promise.allSettled(
     definitions.map((definition) => connect(channelId, definition, onEvent)),
   );
-  return settled.flatMap((result, index) => {
+  const live = settled.flatMap((result, index) => {
     if (result.status === "fulfilled") return [result.value];
     console.error(
       `Channel ${channelId}: push server ${definitions[index]!.name} failed to start:`,
@@ -173,6 +179,7 @@ async function connectAll(
     );
     return [];
   });
+  return { live, complete: live.length === definitions.length };
 }
 
 const STDERR_TAIL_LENGTH = 2000;

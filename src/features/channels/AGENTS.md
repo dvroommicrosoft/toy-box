@@ -60,8 +60,9 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
 
 - `Channel` owns its name, avatar, optional purpose and working directory, lead model, public tasks,
   optional URL-or-screen preview, the user's read position `seenThrough`, latest message sequence,
-  and updated time. Its `requestSequence` and `completedSequence` point to the pending request and
-  the latest completion, which [Attention](#attention-and-completion) defines.
+  and updated time. Its `requestSequence` points to the newest open request, and
+  `completedSequence` points to the latest completion, which [Attention](#attention-and-completion)
+  defines.
 - `ChannelAvatar` is a mark the lead designs or the project's own icon. Until the lead sets one,
   every surface draws the cyan `#` mark, and the lead can replace an avatar but not clear it. An
   image is a PNG, JPEG, or WebP of at most 256 KB, kept at
@@ -115,8 +116,8 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   timestamp records the share.
 - `ChannelRoutine` is scheduled, recurring work that serves the purpose: a short title, a prompt, and
   a local-time cron schedule with one fixed minute, so it runs at most hourly.
-- `ChannelState` is the canonical reduced detail: Channel metadata, lead, members, messages,
-  pending request, bookmarks in sequence order, artifacts, routines, and revision. A snapshot is a
+- `ChannelState` is the canonical reduced detail: Channel metadata, lead, members, messages, all
+  open requests, bookmarks in sequence order, artifacts, routines, and revision. A snapshot is a
   state value at one instant, not a separate type. Earlier messages page by sequence; revision is
   the durable replay cursor.
 
@@ -183,10 +184,12 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 ### Attention and completion
 
 - Let only the lead flag a request: `request: true` on its `send_channel_message` commits the message
-  and moves `requestSequence` in one transaction.
-- A later committed user message clears the request and reaches the lead, preserving any explicitly
-  mentioned recipients. Reading never answers a request, and acknowledging one does not mean the
-  reply resolved it.
+  and updates `requestSequence` in one transaction. Each request is identified by its message
+  sequence.
+- A one-click reply or Reply action names the request it answers. A free-typed user post answers the
+  sole open request, but with multiple open requests it answers none. The message's
+  `answersRequestSequence` records that relationship, and `ChannelState.requests` retains every
+  unanswered request. Reading never answers a request.
 - A completion is unread while it follows `seenThrough`, and reading it acknowledges it. A user
   message reads the Channel through itself, so a reply from the sidebar or a notification never
   leaves it unread.
@@ -356,9 +359,10 @@ ID without a foreign key, so authored history survives member removal.
 
 Commits persist the reducer's tasks and its request and completion cursors alongside their events,
 so a `tasks` event or an unlinking message is the only way tasks change, and reads select them
-directly. The snapshot retains the pending request's content by its sequence, while transcript
-presentation separately distinguishes each historical request's acknowledgement. Row decoders
-produce the public messages, artifacts, and requests that reads, snapshots, and live events share.
+directly. The snapshot retains every open request, including requests outside the message window.
+New user messages record the answered request sequence, while old messages without a reference keep
+their former acknowledgement behavior. Row decoders produce the public messages, artifacts, and
+requests that reads, snapshots, and live events share.
 
 Message sequence is transcript order and the basis of paging and read positions. Revision is detail
 state order and advances for every durable public change, including tasks, model, shared reads,
@@ -493,7 +497,8 @@ and removes closed panes.
 
 `reduceChannelState` applies the complete public protocol: messages derive metadata and attention,
 quiet events replace tasks, model, and read state, and `resumed` leaves the state unchanged. The
-separately retained pending request follows replies and reactions even outside the message window.
+separately retained open requests follow individual replies and reactions even outside the message
+window.
 
 The browser's `ChannelQueryData` adds an arrival record to the state: a connection identity and the
 unread boundary after its initial snapshot or post-replay `resumed` event. Replayed shared reads
@@ -596,18 +601,17 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   fetches pages instead of asking the server to filter. TanStack Virtual's mutable instance stays
   inside that hook, which the compiler skips.
   The unread divider comes from the read position on arrival and holds while it's read, so arrivals
-  during reading are never marked. A flagged question is marked until a later user message
-  acknowledges it. The activity row shows working agents; waiting shows in the overview, since a
-  request already marks what the user needs to answer.
+  during reading are never marked. A flagged question is marked until a user message references it. The activity row shows working
+  agents; waiting shows in the overview, since a request already marks what the user needs to answer.
 - The composer docks Sessions' [`ComposerTray`](../sessions/components/outputs/ComposerTray.tsx)
   for bookmarks and shared artifacts, newest first, plus the tasks and preview. URL previews show a
   sandboxed iframe on hover and open in a new tab. Screen previews show a passive live canvas and
   open or focus a Screen pane without opening a private agent Session or taking input control.
   Tray, overview, and historical preview messages share Workspace's preview presentation.
   While a request is pending, its `replies` appear as buttons inside the question's bubble; tapping
-  one posts its label directly, with no draft. An "Input needed" button beside the composer's
-  audience previews `state.request` and its attachments on hover and, on click, loads any older
-  pages needed and scrolls to the question. Both leave once the user replies.
+  one posts its label directly with that request's sequence. An "Input needed" button beside the
+  composer's audience previews each open request and its attachments on hover and, on click, loads
+  any older pages needed and scrolls to the question. Reply actions target their specific question.
 - User and agent messages carry a bookmark toggle. While any bookmarks exist, a pill with their
   count leads the tray. Its list loads history through the oldest bookmark, and selecting one
   scrolls to its message the same way.
@@ -633,7 +637,7 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   activity; open Channels suppress completion like unread, but never suppress an unanswered request.
 - The collapsed sidebar's rail lists each Channel that is waiting, has an unread completion, or has
   a working agent, by its avatar with that mark, and opens it without expanding the sidebar.
-- Hovering a waiting Channel's row or rail avatar previews the catalog's pending request with its
+- Hovering a waiting Channel's row or rail avatar previews the catalog's newest open request with its
   attachments and reply buttons, so the user can answer without opening it. Touch only opens the
   Channel.
 

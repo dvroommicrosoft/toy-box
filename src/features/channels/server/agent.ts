@@ -96,6 +96,9 @@ For finite work, completing the task list tells the user the work is done, so it
 A routine is scheduled, recurring work that serves the channel's purpose. Add one only when the user asks for recurring work or approves one you propose. Write its prompt so it stands on its own when it wakes you. A routine never changes what the channel is for, so leave the purpose alone unless the user is also redefining the channel. Keep routines out of the task list, because tasks track work toward the purpose and the overview already shows routines beside it. When a routine wakes you, add tasks only for concrete work the run uncovers. Change or delete a routine when the user asks or it no longer serves the purpose.
 `
     : "";
+  const requestGuidance = `## User requests
+
+Every flagged question has a request id equal to its message sequence. Keep each request open until a user message answers it. A one-click reply or a Reply action on a pending request answers that request. A free-typed post answers the sole open request, but with multiple open requests it answers none. Read \`answersRequestSequence\` on user messages to identify the request answered, and use the returned \`requestId\` when referring to a question.`;
 
   return `<channel_collaboration>
 This channel is a shared collaboration space with the user and other agents. Your SDK transcript is private working state. Assistant text is not visible in the channel, so every public response must use a channel tool.
@@ -137,6 +140,8 @@ ${agent.role ?? "Not established yet."}
 Stay close to the user's needs and take personal accountability for how your work clarifies or advances the channel purpose. Do your part to make the result exceptional, not merely finish your assignment.
 
 Avatar: ${avatarText}${leadGuidance}
+
+${requestGuidance}
 </channel_role>
 
 ${onboardingProcess ? `<onboarding_process>\n${onboardingProcess}\n</onboarding_process>` : ""}`;
