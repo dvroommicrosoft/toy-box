@@ -101,8 +101,9 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   its source, and a repeated name gains `-2`, `-3`. The message records only names; `attachments.ts`
   owns the rest of the path. A system message has no sender and records one typed change. Agent
   senders retain only their stable Worker ID, so deleting a member preserves prior content while the
-  UI presents a deleted identity. A lead's message may be a request, which may also carry `replies`,
-  two to four labels of up to 80 characters that become one-tap answers.
+  UI presents a deleted identity. A lead's message may be a request, which may also carry an `action`,
+  up to 280 characters saying what the user must do, and `replies`, two to four labels of up to 80
+  characters that become one-tap answers. An action makes the message a request.
 - `ChannelReaction` is one agent's durable acknowledgement or sentiment on a user or agent message.
   It does not wake anyone or advance message sequence.
 - A bookmark is the user's private mark on a user or agent message, stored only as its sequence.
@@ -182,8 +183,9 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 
 ### Attention and completion
 
-- Let only the lead flag a request: `request: true` on its `send_channel_message` commits the message
-  and moves `requestSequence` in one transaction.
+- Let only the lead flag a request: `request: true` or an `action` on its `send_channel_message`
+  commits the message and moves `requestSequence` in one transaction. The database rejects an
+  action on a message that isn't a request.
 - A later committed user message clears the request and reaches the lead, preserving any explicitly
   mentioned recipients. Reading never answers a request, and acknowledging one does not mean the
   reply resolved it.
@@ -501,7 +503,8 @@ updating if its stream fails. Delivery belongs to [Push](../push/AGENTS.md). Cha
 in `model/push.ts`, with four ChannelKit wire fixtures in `model/__fixtures__/push-*.apns`.
 
 After the unread check, `model/notificationText.ts` builds alert text from the current Channel name,
-the Mac's 400-grapheme plain-text request policy and attachment fallbacks, completion task-count
+the Mac's 400-grapheme plain-text request policy and attachment fallbacks, a request's action in
+place of its body when it has one, completion task-count
 wording, the requester's handle, and a request's suggested replies. Replies are non-body data, so
 long labels can shorten the alert body. Deletion publishes an end through the normal 100ms debounce
 and dismisses at its push timestamp. Completion and removed-task endings retain their content for
