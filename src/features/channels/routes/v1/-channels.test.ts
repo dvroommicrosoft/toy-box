@@ -12,6 +12,7 @@ import { detachManagedSession } from "@/server/managedSessions";
 import { invokeRoute } from "@/server/testFixtures";
 import { Route as CatalogRoute } from "./channels.index";
 import { Route as ChannelRoute } from "./channels/$channelId";
+import { Route as AgentRetryRoute } from "./channels/$channelId.agents.$agentId.retry";
 import { Route as ArtifactRoute } from "./channels/$channelId.artifacts.$artifactId";
 import { Route as BookmarkRoute } from "./channels/$channelId.bookmarks.$sequence";
 import { Route as LeadMessagesRoute } from "./channels/$channelId.lead-messages";
@@ -194,6 +195,7 @@ test("missing Channels and resources, the lead, and other Channels' members answ
     [MemberRoute, elsewhere, json("PATCH", { role: "X" })],
     [MemberRoute, elsewhere, { method: "DELETE" }],
     [MemberModelsRoute, elsewhere, {}],
+    [AgentRetryRoute, elsewhere, { method: "POST" }],
   ];
   for (const [route, params, init, query] of rows)
     expect((await call(route, params, init, query)).status).toBe(404);

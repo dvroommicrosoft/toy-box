@@ -687,12 +687,44 @@ export function wakeChannelLeadWithPushEvent(channelId: string, event: PushServe
   );
 }
 
+/** Retries an agent whose wake or turn failed. It reads from its own cursor, which a failed wake
+ *  never advanced, so it receives every message that arrived meanwhile. */
+export async function retryChannelAgent(channelId: string, agentId: string): Promise<boolean> {
+  const agent = await new ChannelDatabase(await getStateDatabase()).getAgent(agentId);
+  if (agent?.channelId !== channelId) return false;
+  await wakeChannelAgent(agentId, { type: "channel_message", senderName: "the user" });
+  return true;
+}
+
+/** A wake that can't start the agent, as when its provider's CLI is missing, fails its turn
+ *  publicly, so the Channel shows why and offers a retry. The next run clears it. */
 async function wakeChannelAgent(
   agentId: string,
   systemMessage: SessionSystemMessage,
 ): Promise<void> {
-  await deliverSessionMessage(agentId, { systemMessage, immediate: true });
   const database = new ChannelDatabase(await getStateDatabase());
+  try {
+    await deliverSessionMessage(agentId, { systemMessage, immediate: true });
+  } catch (error) {
+    await recordWakeFailure(database, agentId, error);
+    throw error;
+  }
   const change = await database.clearAgentStatus(agentId, "waiting");
   if (change) publishChannelChange(change);
+}
+
+async function recordWakeFailure(database: ChannelDatabase, agentId: string, error: unknown) {
+  try {
+    const agent = await database.getAgent(agentId);
+    if (!agent) return;
+    const reason = (error instanceof Error ? error.message : String(error)).trim();
+    const change = await database.appendAgentTurnFailure(
+      agent.channelId,
+      agentId,
+      reason || "The agent could not start.",
+    );
+    if (change) publishChannelChange(change);
+  } catch (recordError) {
+    console.error(`Failed to record Channel agent ${agentId}'s wake failure:`, recordError);
+  }
 }

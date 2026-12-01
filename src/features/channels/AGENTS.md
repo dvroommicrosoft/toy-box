@@ -354,7 +354,10 @@ clears active status and its projected activity reaction, or leaves a waiting st
 with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn.
 A turn that ends in an error, a provider refusal included, appends an `agent_turn_failed` system
 message, sets an `error` status naming it, and sends an error push; the agent's next run clears
-that status.
+that status. A wake that can't start the agent, as when its provider's CLI isn't on the server's
+PATH, fails its turn the same way. Repeated failures with the same error leave the status unchanged
+and append nothing more. A failed wake never advances the agent's read position, so retrying it,
+which wakes it as a user message would, delivers every message that arrived meanwhile.
 
 ## Server
 
@@ -471,6 +474,9 @@ editor, mention completion, and routine actions:
   available; it describes a model choice, not permission to clear an override.
 - `POST …/routines/:routineId/run` wakes the lead with that routine now, and
   `DELETE …/routines/:routineId` removes it (204, or 404 when it is already gone).
+- `POST …/agents/:agentId/retry` wakes the lead or a member of the routed Channel again after a
+  failed wake or turn (204, or 404 when it isn't on that Channel's team). A wake that fails again
+  answers 500 and keeps its `error` status.
 - `DELETE …/artifacts/:artifactId` removes a shared artifact (204, or 404 when it is not shared).
   Clients percent-encode the id, since it contains `/` and `:`, for example
   `machine%3A%2Ftmp%2Fnotes.md`.
@@ -624,6 +630,9 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   during reading are never marked. A flagged question is marked until a user message references it
   or a `request_resolved` closes it. The activity row shows working agents; waiting shows in the
   overview, since a request already marks what the user needs to answer.
+- Beside the composer's audience, each agent in an `error` status shows its name and error with a
+  Retry button, until the agent next runs. The status lives in Worker metadata, so it survives a
+  reload.
 - The composer docks Sessions' [`ComposerTray`](../sessions/components/outputs/ComposerTray.tsx)
   for bookmarks and shared artifacts, newest first, plus the tasks and preview. URL previews show a
   sandboxed iframe on hover and open in a new tab. Screen previews show a passive live canvas and

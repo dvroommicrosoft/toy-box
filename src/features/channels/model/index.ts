@@ -336,6 +336,10 @@ export const channelRoutineIdentitySchema = z
   .object({ channelId: durableIdSchema, routineId: durableIdSchema })
   .strict();
 
+export const channelAgentIdentitySchema = z
+  .object({ channelId: durableIdSchema, agentId: durableIdSchema })
+  .strict();
+
 export const channelArtifactIdentitySchema = z
   .object({ channelId: durableIdSchema, artifactId: z.string().min(1) })
   .strict();

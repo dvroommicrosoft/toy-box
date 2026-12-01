@@ -63,6 +63,7 @@ const {
   removeChannelMember,
   requireChannelAgent,
   resolveChannelRequestForUser,
+  retryChannelAgent,
   runChannelRoutine,
   setChannelAgentStatus,
   setChannelMessageReaction,
@@ -1333,6 +1334,59 @@ test("a failed channel turn publishes its full error and retains a short status 
   await cleared.promise;
   unsubscribe();
   expect((await channels.getAgent(member.id))?.status).toBeUndefined();
+});
+
+test("a wake that can't start an agent fails its turn once, and a retry wakes it to read everything", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Unstarted", ...CHANNEL_DEFAULTS });
+  const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
+  runtime.deliverSessionMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  const user = { type: "user" } as const;
+  await postChannelMessage({ channelId: channel.id, id: "hello", content: "Are you there?" }, user);
+  await postChannelMessage({ channelId: channel.id, id: "again", content: "Hello?" }, user);
+
+  const failures = (await channels.listMessagesAfter(channel.id)).filter(
+    ({ content }) => typeof content !== "string" && content.type === "agent_turn_failed",
+  );
+  expect(failures.map(({ content }) => content)).toEqual([
+    {
+      type: "agent_turn_failed",
+      actor: { type: "agent", agentId: channel.id },
+      error: "Could not find `copilot` on PATH.",
+    },
+  ]);
+  expect((await channels.getAgent(channel.id))?.status).toEqual({
+    state: "error",
+    text: "Could not find `copilot` on PATH.",
+  });
+
+  const deliver = runtime.deliverSessionMessage.mockResolvedValue({
+    disposition: "started",
+    waitForCompletion: async () => ({ status: "completed" }),
+  });
+  expect(await retryChannelAgent(other.id, channel.id)).toBe(false);
+  expect(deliver).toHaveBeenCalledTimes(2);
+  expect(await retryChannelAgent(channel.id, channel.id)).toBe(true);
+  expect(deliver).toHaveBeenLastCalledWith(channel.id, {
+    systemMessage: { type: "channel_message", senderName: "the user" },
+    immediate: true,
+  });
+  expect((await channels.getAgent(channel.id))?.seenThrough).toBe(0);
+
+  const cleared = Promise.withResolvers<void>();
+  onTestFinished(
+    subscribeChannelEvents(channel.id, (event) => {
+      if (event.type === "status" && event.agentId === channel.id && !event.status)
+        cleared.resolve();
+    }),
+  );
+  onTestFinished(await startChannels());
+  onTestFinished(() => deleteSessionActivity(channel.id));
+  setSessionActivity(channel.id, "running");
+  await cleared.promise;
+  expect((await channels.getAgent(channel.id))?.status).toBeUndefined();
 });
 
 function spyOnDelivery() {
