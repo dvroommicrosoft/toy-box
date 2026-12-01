@@ -504,8 +504,8 @@ in `model/push.ts`, with four ChannelKit wire fixtures in `model/__fixtures__/pu
 
 After the unread check, `model/notificationText.ts` builds alert text from the current Channel name,
 the Mac's 400-grapheme plain-text request policy and attachment fallbacks, a request's action in
-place of its body when it has one, completion task-count
-wording, the requester's handle, and a request's suggested replies. Replies are non-body data, so
+place of its body when it has one, completion task-count wording, the requester's handle, and a
+request's suggested replies. Replies are non-body data, so
 long labels can shorten the alert body. Deletion publishes an end through the normal 100ms debounce
 and dismisses at its push timestamp. Completion and removed-task endings retain their content for
 fifteen minutes.
@@ -553,7 +553,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
 - The transcript's rows come from `transcriptRows`, its pure presentation model: each user message
   stands alone, one agent's consecutive messages form a run, and matching system messages merge.
   Each message in a run carries its addressee, its body without the leading mentions that addressee
-  names, its request state, whether it repeats the run's header, and whether it collapses. One
+  names, its request state, whether it repeats the run's header, and whether it collapses: a message
+  that addresses agents collapses unless it is a request without an action, whose body holds the ask. One
   optional divider precedes a row, labeling a new day, where unread messages begin, or both at once.
   `SystemMessageGroup` defines each kind's icon and presentation together; grouping and the durable
   message model stay separate.
@@ -576,9 +577,12 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   open or focus a Screen pane without opening a private agent Session or taking input control.
   Tray, overview, and historical preview messages share Workspace's preview presentation.
   While a request is pending, its `replies` appear as buttons inside the question's bubble; tapping
-  one posts its label directly, with no draft. An "Input needed" button beside the composer's
-  audience previews `state.request` and its attachments on hover and, on click, loads any older
-  pages needed and scrolls to the question. Both leave once the user replies.
+  one posts its label directly, with no draft. A request with an `action` shows it instead in
+  `RequestAction`, an amber container below the message and outside its collapse, holding the
+  replies; once the user replies, it recedes to one muted line. An "Input needed" button beside the
+  composer's audience previews `state.request`, its action first, and its attachments on hover and,
+  on click, loads any older pages needed and scrolls to the question. Both leave once the user
+  replies.
 - User and agent messages carry a bookmark toggle. While any bookmarks exist, a pill with their
   count leads the tray. Its list loads history through the oldest bookmark, and selecting one
   scrolls to its message the same way.
@@ -605,7 +609,7 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
 - The collapsed sidebar's rail lists each Channel that is waiting, has an unread completion, or has
   a working agent, by its avatar with that mark, and opens it without expanding the sidebar.
 - Hovering a waiting Channel's row or rail avatar previews the catalog's pending request with its
-  attachments and reply buttons, so the user can answer without opening it. Touch only opens the
+  attachments, action, and reply buttons, so the user can answer without opening it. Touch only opens the
   Channel.
 
 ## Invariants
@@ -655,8 +659,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   `overview/` beneath it. `components/agents/` holds avatars, mention Markdown, the mention source
   and menu, the member editor, and working agents. `components/sidebar/` holds the Channels panel,
   the rail, `status.ts`'s label for each sidebar state, and the request preview. `components/`'s top
-  level holds the create/edit dialog, `ChannelAvatar`, and the request's reply buttons shared by the
-  transcript and preview.
+  level holds the create/edit dialog, `ChannelAvatar`, and the request's action container and reply
+  buttons shared by the transcript and previews.
 - Outside this folder, [Workers](../workers/AGENTS.md) owns agent identity and lifetime.
   [`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) grants ordinary Sessions the
   Channel tools and resolves agent configuration, and
