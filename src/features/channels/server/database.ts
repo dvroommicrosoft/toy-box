@@ -311,6 +311,27 @@ export class ChannelDatabase {
     return changeAgentStatus(this.db, agentId, undefined, false, state);
   }
 
+  async appendAgentTurnFailure(channelId: string, agentId: string, error: string) {
+    return inStateTransaction(this.db, async (db) => {
+      const worker = await new WorkerDatabase(db).get(agentId, "channel");
+      if (!worker || worker.channelId !== channelId) return null;
+      const status = await changeAgentStatusInTransaction(db, agentId, {
+        state: "error",
+        text: error.slice(0, 100).trim(),
+      });
+      if (!status) return null;
+      const change = await appendSystemMessage(db, channelId, {
+        type: "agent_turn_failed",
+        actor: { type: "agent", agentId },
+        error,
+      });
+      return {
+        channelId,
+        events: [...status.events, change],
+      };
+    });
+  }
+
   /** The lead's update, whose ID is its Channel's. */
   async updateChannel(channelId: string, input: UpdateChannelInput) {
     return inStateTransaction(this.db, async (db) =>
@@ -982,32 +1003,42 @@ async function changeAgentStatus(
   required: boolean,
   requiredState?: ChannelAgentStatus["state"],
 ) {
-  return inStateTransaction(db, async (transaction) => {
-    const worker = await new WorkerDatabase(transaction).get(agentId, "channel");
-    if (!worker) {
-      if (required) throw new Error("Channel agent not found.");
-      return null;
-    }
-    const metadata = channelAgentMetadataSchema.parse(worker.metadata);
-    if (requiredState && metadata.status?.state !== requiredState) return null;
-    const { wakeCommand } = metadata;
-    const next = status?.state === "waiting" && wakeCommand ? { ...status, wakeCommand } : status;
-    if (Bun.deepEquals(metadata.status, next)) return null;
-    await new WorkerDatabase(transaction).update(worker.sessionId, {
-      metadata: applyPatch(metadata, { status: next ?? null }),
-    });
-    return {
-      channelId: worker.channelId,
-      events: [
-        {
-          type: "status" as const,
-          agentId,
-          status: next,
-          revision: await advanceRevision(transaction, worker.channelId),
-        },
-      ],
-    };
+  return inStateTransaction(db, (transaction) =>
+    changeAgentStatusInTransaction(transaction, agentId, status, required, requiredState),
+  );
+}
+
+async function changeAgentStatusInTransaction(
+  transaction: Bun.SQL,
+  agentId: string,
+  status: ChannelAgentStatus | undefined,
+  required = false,
+  requiredState?: ChannelAgentStatus["state"],
+) {
+  const worker = await new WorkerDatabase(transaction).get(agentId, "channel");
+  if (!worker) {
+    if (required) throw new Error("Channel agent not found.");
+    return null;
+  }
+  const metadata = channelAgentMetadataSchema.parse(worker.metadata);
+  if (requiredState && metadata.status?.state !== requiredState) return null;
+  const { wakeCommand } = metadata;
+  const next = status?.state === "waiting" && wakeCommand ? { ...status, wakeCommand } : status;
+  if (Bun.deepEquals(metadata.status, next)) return null;
+  await new WorkerDatabase(transaction).update(worker.sessionId, {
+    metadata: applyPatch(metadata, { status: next ?? null }),
   });
+  return {
+    channelId: worker.channelId,
+    events: [
+      {
+        type: "status" as const,
+        agentId,
+        status: next,
+        revision: await advanceRevision(transaction, worker.channelId),
+      },
+    ],
+  };
 }
 
 async function getAgent(db: Bun.SQL, agentId: string) {

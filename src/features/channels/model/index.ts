@@ -184,6 +184,12 @@ export const channelAgentStatusSchema = z.discriminatedUnion("state", [
       wakeCommand: z.string().min(1).optional(),
     })
     .strict(),
+  z
+    .object({
+      state: z.literal("error"),
+      text: channelStatusTextSchema,
+    })
+    .strict(),
 ]);
 export type ChannelAgentStatus = z.output<typeof channelAgentStatusSchema>;
 
@@ -416,6 +422,13 @@ export const channelSystemMessageContentSchema = z.discriminatedUnion("type", [
       actor: channelActorSchema,
       requestSequence: z.number().int().positive(),
       reason: z.string().max(280).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("agent_turn_failed"),
+      actor: channelActorSchema,
+      error: z.string().trim().min(1),
     })
     .strict(),
 ]);

@@ -18,6 +18,7 @@ import { machineFile, workspaceFileId } from "@files/model";
 import type { Worker } from "@workers/model";
 import { createFileServeUrl } from "@files/model/paths";
 import { reduceChannelState } from "@channels/model/reducer";
+import { createInitialSessionState } from "@sessions/model/reducer";
 import { openTestDatabase } from "@/server/testFixtures";
 import { getServer } from "@workspace/server/installation";
 import { servePeer, setPeers, toyBoxServer } from "@workspace/server/testFixtures";
@@ -30,6 +31,7 @@ const runtime = {
   createSession: mock<typeof realRuntime.createSession>(),
   deliverSessionMessage: mock<typeof realRuntime.deliverSessionMessage>(),
   deleteSession: mock<typeof realRuntime.deleteSession>(),
+  getSessionSnapshot: mock<typeof realRuntime.getSessionSnapshot>(),
 };
 mock.module("@sessions/server/runtime", () => ({ ...realRuntime, ...runtime }));
 afterAll(() => {
@@ -82,6 +84,7 @@ beforeEach(() => {
   runtime.createSession.mockReset().mockResolvedValue(started);
   runtime.deliverSessionMessage.mockReset().mockResolvedValue(started);
   runtime.deleteSession.mockReset().mockResolvedValue();
+  runtime.getSessionSnapshot.mockReset().mockResolvedValue(createInitialSessionState());
 });
 
 const PNG_BASE64 =
@@ -1213,6 +1216,52 @@ test("session completion and startup clear working status, preserving waits and 
   });
   expect((await channels.getAgent(waiting.id))?.status).toEqual(wait);
   expect(events.every(({ type }) => type === "status")).toBe(true);
+});
+
+test("a failed channel turn publishes its full error and retains a short status until the next run", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Refusal", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "refused", "Refused"));
+  const error = "Provider refusal details ".repeat(8);
+  runtime.getSessionSnapshot.mockResolvedValue(
+    createInitialSessionState({ messages: [{ role: "assistant", content: "", error }] }),
+  );
+  await setChannelAgentStatus(member.id, { status: "Working" });
+
+  const events: ChannelEvent[] = [];
+  onTestFinished(subscribeChannelEvents(channel.id, (event) => events.push(event)));
+  onTestFinished(await startChannels());
+  onTestFinished(() => deleteSessionActivity(member.id));
+  setSessionActivity(member.id, "unread");
+  await waitFor(() =>
+    events.some(
+      (event) =>
+        event.type === "message" &&
+        event.message.sender.type === "system" &&
+        typeof event.message.content !== "string" &&
+        event.message.content.type === "agent_turn_failed",
+    ),
+  );
+
+  expect((await channels.getAgent(member.id))?.status).toEqual({
+    state: "error",
+    text: error.trim().slice(0, 100).trim(),
+  });
+  expect((await channels.listMessagesAfter(channel.id)).at(-1)?.content).toEqual({
+    type: "agent_turn_failed",
+    actor: { type: "agent", agentId: member.id },
+    error: error.trim(),
+  });
+  expect(await channels.appendAgentTurnFailure(channel.id, member.id, error)).toBeNull();
+
+  const cleared = Promise.withResolvers<void>();
+  const unsubscribe = subscribeChannelEvents(channel.id, (event) => {
+    if (event.type === "status" && event.agentId === member.id && !event.status) cleared.resolve();
+  });
+  setSessionActivity(member.id, "running");
+  await cleared.promise;
+  unsubscribe();
+  expect((await channels.getAgent(member.id))?.status).toBeUndefined();
 });
 
 function spyOnDelivery() {

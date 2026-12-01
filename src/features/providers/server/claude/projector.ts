@@ -14,6 +14,7 @@ import type { SessionEvent, SessionQuestionBase, TodoItemPatch } from "@sessions
 import { decodeInput } from "./messages";
 import { fileChangeDetails } from "./fileChanges";
 import { normalizeModelId } from "./models";
+import { providerRefusal } from "@providers/server/refusal";
 
 type Arguments = Record<string, JSONType>;
 
@@ -74,6 +75,19 @@ export function createClaudeProjector(): (message: SDKMessage) => SessionEvent[]
     switch (message.type) {
       case "system":
         switch (message.subtype) {
+          case "model_refusal_no_fallback":
+            if (parentToolCallId) return [];
+            return [
+              {
+                type: "end",
+                reason: "error",
+                error:
+                  providerRefusal({
+                    text: message.content,
+                    stopReason: "refusal",
+                  }) ?? "The model refused to complete this turn.",
+              },
+            ];
           case "init":
             // Each turn's init restates the native model, even after Sessions applied its own.
             models.delete(undefined);

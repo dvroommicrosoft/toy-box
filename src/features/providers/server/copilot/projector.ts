@@ -8,6 +8,7 @@ import type { JSONType } from "zod";
 import type { SessionEvent, SessionQuestionBase, ToolCall } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
 import { decodeSystemMessage } from "@sessions/model/systemMessages";
+import { providerRefusal } from "@providers/server/refusal";
 import { fromSdkAttachments } from "./attachments";
 import { parseTodoSql } from "./todoParser";
 type ToolArguments = ToolCall["arguments"];
@@ -43,6 +44,7 @@ type ProjectionState = {
   toolCallPolicies: Map<string, ToolCallPolicy>;
   subagentParents: Map<string, string>;
   binaryAssets: Map<string, Attachment>;
+  refusal?: boolean;
   questionToolCall?: {
     toolCallId: string;
     requestId?: string;
@@ -66,6 +68,16 @@ export function createSdkEventProjector() {
 
 /** Map a single SDK event to canonical SessionEvents. */
 function projectSdkEvent(event: SdkSessionEvent, state: ProjectionState): SessionEvent[] {
+  if ((event.type as string) === "session.usage_record") {
+    const record = event as unknown as {
+      agentId?: string;
+      data: { usage?: { contentFilterTriggered?: boolean } };
+    };
+    if (record.agentId) return [];
+    state.refusal = record.data.usage?.contentFilterTriggered || undefined;
+    return [];
+  }
+
   switch (event.type) {
     case "session.binary_asset":
       state.binaryAssets.set(event.data.assetId, {
@@ -117,6 +129,11 @@ function projectSdkEvent(event: SdkSessionEvent, state: ProjectionState): Sessio
           : [];
       // Reasoning-only messages can arrive between another message's deltas and completion.
       if (!event.data.content && !event.data.toolRequests?.length) return reasoning;
+      const refusal =
+        !event.agentId && state.refusal
+          ? providerRefusal({ finishReason: "content_filter", text: event.data.content })
+          : undefined;
+      if (!event.agentId && state.refusal) state.refusal = undefined;
       return [
         ...reasoning,
         {
@@ -125,6 +142,7 @@ function projectSdkEvent(event: SdkSessionEvent, state: ProjectionState): Sessio
           ...(!event.agentId && event.data.messageId ? { messageId: event.data.messageId } : {}),
           content: event.data.content,
         },
+        ...(refusal ? [{ type: "end" as const, reason: "error" as const, error: refusal }] : []),
       ];
     }
     // Empty-content deltas are dropped at the source: they carry nothing, and

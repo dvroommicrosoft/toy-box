@@ -76,6 +76,30 @@ test("turn results do not finish a session before native idle", () => {
   ).toEqual([{ type: "end", reason: "idle" }]);
 });
 
+test("a native refusal notice ends the root turn with its refusal text", () => {
+  const project = createClaudeProjector();
+  const refusal = native({
+    type: "system",
+    subtype: "model_refusal_no_fallback",
+    content: "I can't comply with that request.",
+    parent_tool_use_id: null,
+  });
+
+  expect(project(refusal)).toEqual([
+    { type: "end", reason: "error", error: "I can't comply with that request." },
+  ]);
+  expect(
+    project(
+      native({
+        type: "system",
+        subtype: "model_refusal_no_fallback",
+        content: "Nested refusal",
+        parent_tool_use_id: "agent-1",
+      }),
+    ),
+  ).toEqual([]);
+});
+
 test("turn results report the main thread's latest request against its model's context window", () => {
   const project = createClaudeProjector();
   const reply = (model: string, input_tokens: number, parent_tool_use_id: string | null = null) =>

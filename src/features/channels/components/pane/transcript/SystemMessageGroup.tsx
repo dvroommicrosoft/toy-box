@@ -10,6 +10,7 @@ import {
   Pencil,
   UserMinus,
   UserPlus,
+  CircleAlert,
 } from "lucide-react";
 import type {
   ChannelAgentIdentity,
@@ -113,6 +114,16 @@ const SYSTEM_MESSAGES: {
               : <Value text={reason} />
             </>
           )}
+        </>
+      ),
+    }),
+  },
+  agent_turn_failed: {
+    icon: <CircleAlert className="size-3.5 shrink-0 text-destructive" />,
+    present: ([{ actor, error }], { agent }) => ({
+      content: (
+        <>
+          {actorName(actor, agent)} turn failed: <Value text={error} />
         </>
       ),
     }),
