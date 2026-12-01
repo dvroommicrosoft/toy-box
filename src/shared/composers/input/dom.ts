@@ -19,6 +19,10 @@ const CARET = "data-composer-caret";
 const CODE = "data-composer-code";
 const nativeCommands = new WeakSet<HTMLElement>();
 
+export function isNativeComposerCommand(root: HTMLElement): boolean {
+  return nativeCommands.has(root);
+}
+
 export function isInsideComposerCodeFence(value: string): boolean {
   let inside = false;
   for (const line of value.split("\n")) {
@@ -27,11 +31,11 @@ export function isInsideComposerCodeFence(value: string): boolean {
   return inside;
 }
 
-export function shouldOpenComposerCodeFence(valueBeforeCaret: string): boolean {
+export function shouldOpenComposerCodeFenceBeforeInsert(valueBeforeCaret: string): boolean {
   const lineStart = valueBeforeCaret.lastIndexOf("\n") + 1;
   return (
-    valueBeforeCaret.slice(lineStart) === "```" &&
-    !isInsideComposerCodeFence(valueBeforeCaret.slice(0, -3))
+    valueBeforeCaret.slice(lineStart) === "``" &&
+    !isInsideComposerCodeFence(valueBeforeCaret.slice(0, -2))
   );
 }
 
@@ -127,7 +131,7 @@ export function composerContents(
         if (code) {
           const span = document.createElement("span");
           span.setAttribute(CODE, "");
-          span.className = "rounded-sm bg-muted/70 font-mono text-foreground";
+          span.className = "bg-muted/70 font-mono text-foreground";
           span.append(node);
           fragment.append(span);
         } else fragment.append(node);
@@ -178,7 +182,7 @@ export function composerValue(root: Node, includeTrailingBreak = false): string 
         return next || includeTrailingBreak ? "\n" : "";
       }
       const line = index > 0 && ["DIV", "P"].includes(node.nodeName) ? "\n" : "";
-      return line + composerValue(node, includeTrailingBreak);
+      return line + composerValue(node, includeTrailingBreak || node.nextSibling !== null);
     })
     .join("");
 }
@@ -198,19 +202,12 @@ export function composerTextAfter(root: HTMLElement, range: Range): string {
   return composerValue(root).slice(composerTextBefore(root, range).length);
 }
 
-export function selectComposerOffset(root: HTMLElement, offset: number, afterCode = false): void {
+export function selectComposerOffset(root: HTMLElement, offset: number): void {
   let position = 0;
   function point(node: Node): [Node, number] | undefined {
     if (node.nodeType === 3) {
       const length = node.textContent?.length ?? 0;
-      if (offset <= position + length) {
-        const code =
-          afterCode && offset === position + length
-            ? node.parentElement?.closest(`[${CODE}]`)
-            : null;
-        if (code?.parentNode) return [code.parentNode, childIndex(code) + 1];
-        return [node, offset - position];
-      }
+      if (offset <= position + length) return [node, offset - position];
       position += length;
       return;
     }
@@ -349,6 +346,7 @@ export function insertComposerText(
   text: string,
   references: ComposerReferences,
   caretOffset?: number,
+  code = false,
 ): boolean {
   if (
     nativeCommands.has(root) ||
@@ -356,6 +354,32 @@ export function insertComposerText(
     !root.contains(range.commonAncestorContainer)
   )
     return false;
+  const command = range.startContainer;
+  const codeSpan = (command instanceof Element ? command : command.parentElement)?.closest(
+    `[${CODE}]`,
+  );
+  if (
+    code &&
+    text &&
+    !text.includes("\n") &&
+    range.collapsed &&
+    codeSpan &&
+    root.contains(codeSpan)
+  ) {
+    root.focus();
+    if (root.ownerDocument.activeElement !== root) return false;
+    prepareComposerEdit(root, range);
+    nativeCommands.add(root);
+    try {
+      return root.ownerDocument.execCommand("insertText", false, text);
+    } catch (error) {
+      console.error("Native composer edit failed:", error);
+      return false;
+    } finally {
+      nativeCommands.delete(root);
+      prepareComposer(root);
+    }
+  }
   const prefixLength =
     caretOffset === undefined
       ? undefined
@@ -367,9 +391,19 @@ export function insertComposerText(
   tail.selectNodeContents(root);
   tail.setStart(range.endContainer, range.endOffset);
   const container = root.ownerDocument.createElement("div");
-  container.append(
-    composerContents(root.ownerDocument, text, references, !composerValue(tail.cloneContents())),
+  const contents = composerContents(
+    root.ownerDocument,
+    text,
+    references,
+    !composerValue(tail.cloneContents()),
   );
+  if (code && text) {
+    const span = root.ownerDocument.createElement("span");
+    span.setAttribute(CODE, "");
+    span.className = "bg-muted/70 font-mono text-foreground";
+    span.append(contents);
+    container.append(span);
+  } else container.append(contents);
   // WebKit's undo duplicates spans inserted as non-editable; restore atomicity after the command.
   for (const reference of container.querySelectorAll(`[${REFERENCE}]`))
     reference.removeAttribute("contenteditable");

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ComposerInput } from "./ComposerInput";
-import { isInsideComposerCodeFence, shouldOpenComposerCodeFence } from "./dom";
+import { isInsideComposerCodeFence, shouldOpenComposerCodeFenceBeforeInsert } from "./dom";
 
 test("server markup cannot accept edits before hydration attaches the native input", () => {
   const markup = renderToStaticMarkup(
@@ -14,11 +14,11 @@ test("server markup cannot accept edits before hydration attaches the native inp
   expect(markup).not.toContain(">Write a message<");
 });
 
-test("opens only a newly typed fence at the start of a line outside a code block", () => {
-  expect(shouldOpenComposerCodeFence("```")).toBe(true);
-  expect(shouldOpenComposerCodeFence("message\n```")).toBe(true);
-  expect(shouldOpenComposerCodeFence("message ```")).toBe(false);
-  expect(shouldOpenComposerCodeFence("```\n```")).toBe(false);
+test("recognizes the third backtick before native insertion", () => {
+  expect(shouldOpenComposerCodeFenceBeforeInsert("``")).toBe(true);
+  expect(shouldOpenComposerCodeFenceBeforeInsert("message\n``")).toBe(true);
+  expect(shouldOpenComposerCodeFenceBeforeInsert("message ``")).toBe(false);
+  expect(shouldOpenComposerCodeFenceBeforeInsert("```\n``")).toBe(false);
 });
 
 test("tracks whether the caret is inside a fenced block", () => {
