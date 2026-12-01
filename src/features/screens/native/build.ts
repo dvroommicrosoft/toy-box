@@ -4,6 +4,10 @@ import { dirname, join } from "node:path";
 
 export const SCREEN_NATIVE_DIRECTORY = "screen-native";
 export const SCREEN_HELPER_EXECUTABLE = "ToyBoxScreens";
+export const SCREEN_NATIVE_REQUIREMENT =
+  "Screen sharing currently requires an Apple silicon Mac running macOS 14.2 or later.";
+/** Whether this host can build and run the helper. */
+export const SCREEN_NATIVE_SUPPORTED = process.platform === "darwin" && process.arch === "arm64";
 
 /** Compiles the helper, unless it was already built from its current source. */
 export async function buildScreenNative(destination?: string, benchmark = false): Promise<string> {
@@ -43,10 +47,7 @@ export async function cachedScreenBenchmark(): Promise<string> {
 const BUILD_SCRIPT = Bun.fileURLToPath(import.meta.url);
 
 function screenNativeSources(benchmark: boolean): string[] {
-  if (process.platform !== "darwin" || process.arch !== "arm64")
-    throw new Error(
-      "Screen sharing currently requires an Apple silicon Mac running macOS 14.2 or later.",
-    );
+  if (!SCREEN_NATIVE_SUPPORTED) throw new Error(SCREEN_NATIVE_REQUIREMENT);
   const sources = ["./macos/main.swift", "./macos/pixels.swift"];
   if (benchmark) sources.push("../bench/native.swift");
   return sources.map((source) => Bun.fileURLToPath(new URL(source, import.meta.url)));

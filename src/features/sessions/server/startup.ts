@@ -1,26 +1,17 @@
 import type { SessionMessage } from "@sessions/model";
 import { fileWatcher } from "@files/server/watcher";
-import { subscribeWorkspaceEvents } from "@workspace/server/events";
-import { getSettings } from "@workspace/server/state/settings";
 import { resumeOwnedSession } from "@/server/managedSessions";
 import { recordSessionFailure, refreshSessionArtifacts } from "./runtime";
 import { takeInterruptions } from "./state/interruptions";
+import { readGroupedSessionIds } from "./state/sessions";
 import { retainSessionSnapshots } from "./state/snapshots";
 
 /** Keep artifacts current, and keep pinned sessions' snapshots warm as durable interest. */
 export default async function startSessions(): Promise<VoidFunction> {
   const stopObserving = fileWatcher.observeArtifacts(refreshSessionArtifacts);
-  const unsubscribe = subscribeWorkspaceEvents((event) => {
-    if (event.type === "settings.changed") {
-      void retainSessionSnapshots(event.settings.pinnedSessionIds);
-    }
-  });
-  void retainSessionSnapshots((await getSettings()).pinnedSessionIds);
+  void retainSessionSnapshots(await readGroupedSessionIds("pinned"));
   void resumeInterruptedSessions();
-  return () => {
-    unsubscribe();
-    stopObserving();
-  };
+  return stopObserving;
 }
 
 /** Resume each session a server stop interrupted, once: its record is taken before it resumes.
@@ -35,7 +26,9 @@ export async function resumeInterruptedSessions(): Promise<void> {
               {
                 clientId: crypto.randomUUID(),
                 role: "system" as const,
-                content: { type: "server_restarted" as const },
+                content: { label: "Server restarted" },
+                prompt:
+                  "The Toy Box server restarted while you were mid-turn, so your last turn was interrupted. Review where you left off and continue your work, without repeating steps you already completed.",
                 immediate: true as const,
               },
             ]

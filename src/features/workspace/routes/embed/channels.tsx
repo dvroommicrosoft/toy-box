@@ -126,7 +126,7 @@ function EmbeddedChannels() {
 }
 
 function ChannelList() {
-  const { items } = useChannelListItems();
+  const { items } = useChannelListItems(false);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">

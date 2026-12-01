@@ -1,11 +1,11 @@
 # Codex provider
 
-`provider.ts` implements the [provider contract](../provider.ts) through the installed
-`codex app-server` process and the owner's existing CLI authentication. The published
-TypeScript exec SDK lacks the management and bidirectional request surface needed
-here. No additional OpenAI npm SDK or Toy Box login is required.
+This provider drives the installed `codex app-server` over bidirectional JSON-RPC with the owner's
+existing CLI login. The published TypeScript exec SDK lacks the management and bidirectional
+request surface it needs, so no OpenAI npm SDK or Toy Box login is involved. Codex allocates its own
+thread IDs, which Sessions binds to the public IDs it reserved before creation.
 
-## Ownership
+## Native limits
 
 - `protocol/transport.ts` owns JSONL JSON-RPC framing, correlated responses, independent native
   requests/notifications, process failure, and shutdown. It must continue reading while
@@ -45,51 +45,11 @@ here. No additional OpenAI npm SDK or Toy Box login is required.
   Adding a request, server request, or notification takes only its wire method name; upstream's unions
   supply its types, so the transport delivers typed notifications and requests.
 
-## Native constraints
+## Protocol upgrades
 
-Codex's public history API omits questions, answers, and `update_plan` checklists.
-They flow through shared SessionEvents live but are absent when rebuilding from
-native history. Underlying tool calls remain in Codex's model context; plan-mode
-prose is a separate durable item. History keeps at most 64 KiB of each command's output
-(its beginning and end), so reopened sessions show that excerpt of larger live results.
-The provider owns no Toy Box database tables.
-
-Codex allocates its own thread IDs. Sessions durably binds these to public IDs reserved
-before creation. Always use `Thread.id`; `sessionId` can describe a shared fork family.
-Threads use Codex's default paginated history, read through full turn pages and
-rewound with thread/revert. Codex persists a turn before it emits `turn/completed`, and only
-turn content moves the second-precision `Thread.updatedAt`, so a snapshot captured at completion
-stays current until a write lands in a later second.
-Conversation rewind only targets the first input of a turn, so steered inputs are
-marked non-rewindable. Deletion uses thread/delete, not archival.
-
-User-input requests can contain several questions, allow secrets, and be nonblocking.
-Answers are collected into one native response. Resolving, interrupting, or disconnecting
-cancels remaining questions. Unknown native requests receive an explicit RPC error.
-Asynchronous questions are ordinary agent messages, rendered as their text and answered
-by the next message. Unattended sessions disable both question tools.
-Toy Box's trusted-owner policy supplies native approval/sandbox configuration; a new
-approval flow belongs in the Sessions contract before exposing additional policies.
-
-Every thread opts into V2 subagents, which emit the activity records agent cards follow,
-including on models whose catalog defaults to V1. Instant interrupts stay off: a steer
-that preempts a streaming reply drops that reply from history after the live transcript
-showed it, so steering waits for the current reply to finish.
-
-Codex runs host tool calls in parallel, each as its own request. Direct subagents, known from
-the root's `subAgentActivity` records, call Toy Box tools in their own turns. Other threads'
-requests are declined, and questions stay with the root. Successful terminal tools reject
-subsequent host calls in their turn. Interruption waits until Codex records the
-successful dynamic tool result, then targets that native turn. This ordering is essential to
-preserve the result in durable history.
-
-Stop interrupts the session tree's running turns. Codex rejects interrupting or steering a turn a
-send has started until it announces the turn with `turn/started`, so both wait for that
-announcement. Native `thread/list` supplies the loaded subagents at any depth, and each one is
-interrupted with an empty turn ID until `thread/interrupt` exists. Codex can leave interrupted
-commands running as background terminals. After the interrupts, Stop requests native cleanup
-of all background terminals on the root and each loaded subagent, including ones from earlier
-turns. Cleanup failures are logged without holding up Stop.
-
-Verify real CLI create/resume, deferred tool discovery and invocation, questions, terminal results,
-subagents, rename, and deletion alongside protocol tests and the shared reducer/queue fixtures.
+`protocol/index.ts` is upstream's Apache-2.0 protocol, generated against the CLI version its
+header names. After a deliberate upgrade, run
+`bun src/features/providers/server/codex/protocol/generate.ts`, then verify each changed method
+against the installed CLI. The app-server includes experimental methods, so also check real CLI
+create and resume, deferred tool discovery and invocation, questions, terminal results, subagents,
+rename, and deletion alongside the protocol tests.

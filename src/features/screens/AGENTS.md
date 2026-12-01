@@ -1,20 +1,31 @@
 # Screens
 
-Screens lets people view and control the host's displays and windows. Displays
-include the desktop and menu bar; a window shows only itself. Separate dialogs,
-panels and popovers are separate windows while open, not application-scoped views.
-Closing a pane never quits the source application.
+Screens lets people view and control the host's displays and windows. A display shows everything on
+it, including the desktop and menu bar, and a window shows only itself. Dialogs, panels, and
+popovers are separate windows while they're open, not views scoped to their app.
 
-`model/` holds what the browser and server share: screens and their statuses,
-frames, input and the socket protocol. `server/` owns the runtime, the native
-helper process and the agent tool, and `native/` is the macOS helper itself.
-`client/` holds the pane, the hover preview, the screen browser and the hooks
-behind them. `bench/` measures delivery.
+A screen belongs to the host, not to a session or Channel. Viewing one never launches, quits, or
+owns its app, so closing a pane leaves the app running. Nothing shares, stops, or owns a screen, a
+preview holds only its ID, and frames, thumbnails, and input never enter history or SQLite.
+
+Native code owns capture, geometry, JPEG encoding, and OS input. The runtime owns captures,
+delivery, and control. Viewers, in the browser or a native app, paint frames and acknowledge each
+one once it's drawn. Other subsystems reach Screens through:
+
+- **Agents**, which get `list_screens` from `src/server/sessionConfiguration.ts` and present a
+  screen with `set_session_preview`, or with the channel preview as lead. Sessions'
+  `WorkspacePreview`, which Channels reuses, shows that preview with `ScreenPreview` and opens it
+  with `createScreenPane`. Agents only find and show screens. Automation belongs to provider
+  computer-use tools and playwright-cli.
+- **Workspace**, whose Browse command opens `ScreenBrowserDialog`.
+- **The CLI build**, which embeds the helper only on macOS. The binary extracts its copy once per
+  version, and on any other platform Screens refuses with its macOS requirement.
+- **Native apps**, which list screens and fetch thumbnails from `/api/v1/screens`, then view and
+  control them over the same socket as the browser.
 
 ## Lifecycle
 
-Screens costs nothing until someone uses it. Four things have lifetimes, each
-living inside the one before it:
+Screens costs nothing until someone uses it. Each lifetime lives inside the one before it:
 
 - The **runtime** (`server/runtime.ts`) is the server's registry of captures,
   their viewers and the one viewer in control. It exists from server startup and
@@ -39,41 +50,21 @@ living inside the one before it:
   dropped socket reconnects unless its screen ended, and a client that vanishes
   without closing is detached by the WebSocket ping within 30 seconds.
 
-The screen browser never opens a capture. Each time it opens, its search starts
-empty, it lists screens, and each card loads a fresh thumbnail as an image the
-browser fetches lazily. React Query keeps the last list for five minutes after the
-browser closes, so reopening shows it while a fresh one loads. Thumbnail URLs name
-the opening, so a reopen waits for new captures rather than reusing old images; the
-server caches nothing. Picking a screen opens a pane whose viewer opens or joins
-that screen's capture, and closing the pane stops the capture unless someone else
-is still watching.
+The screen browser never opens a capture. Each time it opens, every card loads a fresh thumbnail,
+and the server caches nothing. macOS pauses capture while the host is locked and resumes it on
+unlock.
 
-## Discovery and presentation
+## Control
 
-The helper and `listScreens` return `{ displays, windows }`. Windows are ordinary
-windows only: desktop widgets, the menu bar and overlays sit on other window layers.
-Displays are always listed; the tool and the screen browser share
-`filterScreenWindows` over title and app name. The sidebar's Browse menu opens the
-screen browser, `ScreenBrowserDialog`, in both layouts. It searches locally and
-shows each screen as a JPEG thumbnail, 960 pixels at most. Picking one opens it
-through the workspace's `reveal(pane)` verb, which focuses it if it's already open.
-Native apps list screens with `GET /api/v1/screens`, and they and the screen
-browser fetch a thumbnail's JPEG bytes from `GET /api/v1/screens/{id}/thumbnail`.
-They view and control a screen over the same socket as the browser, with
-`take-control`, `release-control` and `input`.
-Agents have only `list_screens`. They present a display or window with
-`set_session_preview`, clear it with `null`, or use the channel preview as lead.
-Automation belongs to provider computer-use tools or playwright-cli, not Screens.
-Previews retain only IDs; frames, thumbnails and input never enter history or SQLite.
+One viewer at a time controls the host, and no key or button stays held after control ends: blur,
+disconnect, a paused capture, release, and the helper exiting all let go. Taking control raises the
+exact window, and its input stops once the window's app loses focus. This is trusted-owner access to
+the host, not a sandbox.
 
-IDs are `display:<displayID>` and `window:<windowID>:<pid>:<process-start>`.
-Kernel process-start time prevents a saved ID from following a reused process.
-A viewer's socket names its screen in its URL, and may give its size. A screen
-that ends or can't open sends its viewers an ended state with the reason, then
-closes them; viewers reconnect after any other close, including a server restart.
-There is no share, Stop or session ownership.
+macOS grants Screen Recording, for listing, thumbnails, and capture, and Accessibility, for raising
+windows and sending input, to the app that launches Toy Box, such as Terminal or Conduit.
 
-## Human control
+## Changing it safely
 
 One viewer controls the host. Taking control releases held input and raises the
 exact window; a display neither activates an app nor requires foreground identity.

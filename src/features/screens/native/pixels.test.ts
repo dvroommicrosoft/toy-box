@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { cachedScreenBenchmark } from "./build";
+import { cachedScreenBenchmark, SCREEN_NATIVE_SUPPORTED } from "./build";
 
-test.skipIf(process.platform !== "darwin" || process.arch !== "arm64")(
+test.skipIf(!SCREEN_NATIVE_SUPPORTED)(
   "native block and dirty-bound comparisons preserve baseline-relative updates",
   async () => {
     const executable = await cachedScreenBenchmark();

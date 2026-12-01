@@ -45,6 +45,9 @@ export async function takeInterruptions(): Promise<Interruption[]> {
     .map((row) => ({
       sessionId: row.session_id,
       interrupted: row.interrupted === 1,
-      messages: JSON.parse(row.messages) as SessionMessage[],
+      // A system message recorded before system messages carried their prompt can't be sent.
+      messages: (JSON.parse(row.messages) as SessionMessage[]).filter(
+        (message) => message.role !== "system" || typeof message.prompt === "string",
+      ),
     }));
 }

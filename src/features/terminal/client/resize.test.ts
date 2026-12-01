@@ -1,6 +1,5 @@
 import { expect, jest, onTestFinished, test } from "bun:test";
 import type { FitAddon } from "@xterm/addon-fit";
-import type { Terminal as XTerm } from "@xterm/xterm";
 import { SETTLE_MS, TerminalResize } from "./resize";
 
 const PAST_SETTLE_MS = SETTLE_MS * 2;
@@ -79,9 +78,7 @@ function createHarness(size: { width: number; height: number } = { width: 800, h
   });
 
   const sizes: Array<{ cols: number; rows: number }> = [];
-  const xterm = { cols: 80, rows: 24 } as XTerm;
   const fitAddon = {
-    fit() {},
     proposeDimensions: () => ({ cols: 100, rows: 30 }),
   } as unknown as FitAddon;
   const container = { getBoundingClientRect: () => size } as HTMLDivElement;
@@ -89,7 +86,7 @@ function createHarness(size: { width: number; height: number } = { width: 800, h
     onSizeChanged: (cols, rows) => sizes.push({ cols, rows }),
   });
 
-  resize.install(container, xterm, fitAddon);
+  resize.install(container, fitAddon);
   onTestFinished(() => {
     resize.uninstall();
     jest.useRealTimers();

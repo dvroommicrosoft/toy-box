@@ -165,4 +165,7 @@ export default [
     ALTER TABLE channel_messages
       ADD COLUMN reply_to_sequence INTEGER;
   `,
+  `
+    ALTER TABLE channels ADD COLUMN group_name TEXT CHECK (group_name IN ('pinned', 'archived'));
+  `,
 ];

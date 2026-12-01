@@ -35,4 +35,7 @@ export default [
       recorded_at INTEGER NOT NULL
     );
   `,
+  `
+    ALTER TABLE sessions ADD COLUMN group_name TEXT CHECK (group_name IN ('pinned', 'archived'));
+  `,
 ];

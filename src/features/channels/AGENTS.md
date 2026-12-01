@@ -21,17 +21,18 @@ Channels owns its schema, database operations, sequence allocation, delivery pol
 instructions, pane, and sidebar panel. [Workers](../workers/AGENTS.md) owns managed Session identity
 and lifetime. [Sessions](../sessions/AGENTS.md) owns execution, history, streaming, completion, and
 worktrees. [Workspace](../workspace/AGENTS.md) owns pane placement and cross-feature
-synchronization, and [Push](../push/AGENTS.md) owns delivery to devices.
+synchronization, and [Push](../push/AGENTS.md) owns delivery to devices. Outside this folder,
+[`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) grants ordinary Sessions the
+Channel tools and resolves each agent's configuration, and
+[`managedSessions.ts`](../../server/managedSessions.ts) detaches a deleted agent's Session.
 
 ## How a Channel unfolds
 
 1. **Create.** The Channel and its lead commit together, and the lead starts immediately. With a
    purpose, it frames the work and posts a kickoff. Without one, it asks the user what to work on.
-2. **Staff.** Once a member's work is actionable, the lead creates it with a focused role that says
-   what it's responsible for and whom it takes work from and hands work to. The member onboards by
-   reading the Channel and designing its avatar. A member that joins without a role, as from the
-   composer, defines it once from the first request that gives it work, and the lead owns it after
-   that. When the purpose changes, the lead reviews every role against it.
+2. **Staff.** The lead creates a member, with a role, once its work is actionable. The member
+   onboards by reading the Channel and designing its avatar. A member created without a role, as
+   from the composer, defines its own once from its first request, and the lead owns it after that.
 3. **Coordinate.** One audience policy routes every message, and mentions wake exactly the agents
    they name. A woken agent runs one private turn: it reads the Channel, acts publicly, and
    finishes, optionally leaving a waiting status.
@@ -126,20 +127,18 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   state value at one instant, not a separate type. Earlier messages page by sequence; revision is
   the durable replay cursor.
 
-There is no separate agent or membership database. Workers persists ownership, name, and opaque
-metadata. Channels validates that metadata as role, model, avatar, `seenThrough`, and status, then
-projects it into the fixed lead or an editable `ChannelMember`. `model/worker.ts` owns these pure
-projections for persistence and runtime configuration. Agent read positions stay private: they
-change only Worker metadata and never appear in members, rosters, streams, or tools.
+## Policies
 
-## Algebra
+### Authority
 
 Among Channel agents, only the lead changes the Channel's name, purpose, directory, tasks, preview,
 avatar, and routines, flags requests, and creates, edits, and removes members. Receiving the lead
-tool set is that authority, since a lead's Session ID is its Channel's ID, and lead metadata and
-attention writes check the Channel's intrinsic lead ID within their transaction.
+tool set is that authority, and lead writes check the Channel's intrinsic lead ID within their
+transaction. The user edits the name, purpose, and lead model, and a user purpose change wakes the
+lead. Ordinary Sessions can create and staff Channels, then read, post, share, and wait on the
+user's behalf.
 
-### Channel and team
+### Audience
 
 - Create a Channel and its lead together, then start the lead. List, read, and delete Channels.
 - The user edits the name, purpose, and lead model, and a user purpose change wakes the lead. The
@@ -166,35 +165,19 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 - Let ordinary Sessions create and staff Channels, then read, post, share, and wait for the lead or
   members on the user's behalf.
 
-### Tasks
+### What enters the transcript
 
-- Let the lead add, update, remove, and move tasks by ID with `edit_channel_tasks`, committing an
-  ordered batch against the latest tree and validating owners and artifact references in the same
-  transaction. Updates preserve omitted fields and children; null clears optional fields. Removal
-  deletes a subtree; moving appends it intact at the root or under a parent outside that subtree.
-  Each sibling list holds at most 50 tasks, and moves regroup a growing list into milestones without
-  copying child counts into a parent's direct diff.
-- When a lead's batch takes the list from incomplete to complete, meaning it has tasks and every task
-  and subtask is done, the same transaction appends `tasks_completed`. Completion compares the
-  committed tree before and after the entire batch, never intermediate edits. Editing an already
-  complete list never repeats it; reopening and finishing a task does.
+Name, purpose, directory, preview, avatar, membership, artifact, and routine changes each append a
+typed system message. Task, lead-model, read, reaction, bookmark, and status changes stay out of it,
+so they create no unread state or list movement. Agent posts are capped at 3,000 characters, a
+quarter of the user's limit, so durable long-form work goes into shared artifacts.
 
-### Messages, artifacts, and status
+### Removal
 
-- Append user, agent, and typed system messages with one transactionally allocated sequence.
-- Route every message through one pure `resolveChannelAudience` policy. An unmentioned user or member
-  message wakes the lead. An unmentioned lead message wakes nobody. Explicit name-derived mentions
-  wake exactly those agents, while `@everyone` wakes the lead and all members except the sender.
-  The composer resolves the same policy for its draft, so it shows exactly who a message will wake.
-- Set or clear one reaction per agent without advancing transcript state.
-- Bookmark or unbookmark a user or agent message idempotently, without changing Channel metadata,
-  attention, or delivery.
-- Share a file as an artifact; sharing it again changes only its title. Removing one, through the
-  lead's `remove_channel_artifact` or the user's overview or `DELETE`, unshares it, leaves the file
-  on disk, and records its actor in an `artifact_removed` message whose reducer unlinks task
-  references, as `member_left` does.
-- Set or clear one agent status without moving the Channel list or waking anyone.
-- Advance user and agent read positions monotonically.
+Removing a member deletes its Worker and Session, appends `member_left` with its remover as the
+actor, and releases its tasks. Removing an
+artifact unshares it, leaves the file on disk, and unlinks the tasks that referenced it. Deleting a
+Channel tears down every agent Session without recording any departures, then deletes its files.
 
 ### Attention and completion
 
@@ -253,26 +236,16 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 A server restart drains first, so a turn running then usually finishes. One cut at the drain's bound,
 or a wake that arrived during the drain, is recorded by Sessions and replayed on the next boot
 through `resumeChannelAgent`: each recorded message wakes its agent through the usual wake path, so
-wakes coalesce, an interrupted agent first hears a `server_restarted` message, and its waiting status
+wakes coalesce, an interrupted agent first hears a "Server restarted" system message, and its waiting status
 clears.
 
 ### Across Channels
 
-- Let the lead list Channels with the same `list_channels`, including those on the owner's peer
-  servers, and privately message another Channel's lead with `message_channel_lead`. A lead
-  coordinates with another Channel through that lead, never its transcript.
-- `message_channel_lead` delivers a `channel_lead_message` naming the sender's Channel to the target
-  lead's Session, which replies the same way. The exchange stays in the two leads' Sessions, and the
-  target must be an existing Channel because delivery accepts any Session. Like a routine run, the
-  wake clears the receiving lead's waiting status, so its roster shows it working. That is the
-  exchange's only trace in either Channel.
-- Peer servers are the other Toy Box Macs on the owner's tailnet, which
-  [Workspace lists](../workspace/AGENTS.md#the-server). `list_channels` adds each answering peer's
-  Channels with that server's `name` as `server`, so a sleeping Mac lists none. Messaging one posts
-  once to its server's [`lead-messages` route](#peers), and any answer but acceptance, or a timeout,
-  fails the tool. The receiver wakes its lead without looking the sender up, and that lead replies
-  through its own peers. Only words cross servers. Peers trust each other the way a server trusts
-  its clients, on the owner's private network, without authentication.
+A lead coordinates with another Channel through that Channel's lead, never its transcript:
+`message_channel_lead` delivers into the target lead's Session, and neither transcript records the
+exchange. Peer servers are the owner's other Toy Box computers, which
+[Workspace lists](../workspace/AGENTS.md#the-server), and only words cross them. Peers trust each
+other the way a server trusts its clients, on the owner's private network, without authentication.
 
 ### Push servers
 
@@ -295,8 +268,8 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
 - A server that fails to start, or an unreadable config, is reported as a workspace problem
   (`channel-push:<channelId>:<server|config>`) with the server's stderr tail; connecting it, or
   closing the Channel's servers, resolves it.
-- Each event wakes the lead with a `channel_push_event` naming its server, body, and identifier
-  meta, coalesced like any wake. The lead alone receives the server's tools, proxied over that same
+- Each event wakes the lead through `pushEventWake`, a system message labeled with its server whose
+  prompt carries the `<channel>` tag with its body and identifier meta, coalesced like any wake. The lead alone receives the server's tools, proxied over that same
   connection as `<server>_<tool>` and deferred rather than always loaded, so the server sees one
   agent that both receives its pushes and answers them, whatever the lead's provider.
 - `<push_servers>` instructions carry the server's own instructions and one rule: only an event
@@ -312,37 +285,18 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
 
 ## Agents
 
-`server/agent.ts` composes each agent's identity, purpose, working directory, instructions, explicit
-model, and tools whenever its private Session starts an execution. Application configuration
-composition resolves workspace model defaults while preserving a started Session's provider.
-Sessions owns directory fallback and applies configuration between executions, so profile and
-directory changes never mutate provider history. The lead receives its fixed identity from the
-Channel rather than editable Worker metadata.
-
-### Instructions and tools
-
-`server/tools.ts` gives each audience its own tool set: `channelTools` for ordinary Sessions,
-`channelLeadTools` for the lead, and `channelMemberTools` for members. A Channel agent's tools are
-always loaded, since every wake depends on them. `buildChannelAgentInstructions` composes the rest:
-
-- `<channel_collaboration>`, the protocol every agent follows: Start, Contribute, Write, and Finish.
-- `<channel_role>`, the agent's identity, the Channel's purpose, and its role and avatar, plus How to
-  lead for the lead.
-- `<onboarding_process>` while profile details are missing: a member's role or avatar, or the avatar
-  of a lead whose Channel has a purpose.
-
-`server/index.ts` supplies each agent's first message, which differs for a new lead and a new member.
-
-A tool's description and schema say how to call it and what the call does, including whom it wakes.
-The instructions say when to act and why: how the lead frames, staffs, delegates, reviews, and
-closes work, how members take part, and when each tool fits. Keep every rule's reason beside it.
-Repeat a tool's constraint in the instructions only when runs show a model ignores it otherwise.
-Before landing a change to the instructions or tools, compare it against HEAD with the
+Agent instructions live in `server/agent.ts`, and `server/tools.ts` defines one tool set each for
+ordinary Sessions, the lead, and members. A tool's description and schema say how to call it and
+what it does, including whom it wakes. The instructions say when to use it and why, keeping each
+rule's reason beside it, and repeat a tool's constraint only when runs show a model ignores it
+otherwise. Both ship to every Toy Box user, so this repository's conventions stay out of them.
+Before landing a change to either, compare it against HEAD with the
 [channel-lead scenario](../../../evals/scenarios/channel-lead.ts), which scores a lead and its
-members against these rules. The [evals README](../../../evals/README.md) covers writing and running
-an experiment. No scenario covers ordinary Sessions' `channelTools` yet.
+members, as the [evals README](../../../evals/README.md) describes. No scenario covers ordinary
+Sessions' tools yet.
 
-### Reading and posting
+Channel agents see and name everyone by handle, never by agent ID, while ordinary Session tools keep
+IDs except for task owners, and `resolveChannelAgentId` maps either form to the stored ID.
 
 Agent `read_channel` moves forward from the agent's private `seenThrough` and advances it, so every
 view shares one cursor. It advances only once the tool's result is built, so a failed read leaves
@@ -430,45 +384,57 @@ avatar) without refetching the list.
 
 ## Wire protocol
 
-Each `routes/v1/` file answers its `/api/v1/channels` requests with the same operations as browser
-RPC, under Toy Box's trusted-owner server assumption.
+Native clients in toy-box-apple build against these routes, so a change here lands with theirs.
+Each `routes/v1/` file answers with the same operation as browser RPC.
 
-### Catalog
+| Route                                              | Answers                                                                |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /channels`                                    | the catalog as JSON, or an SSE stream with `Accept: text/event-stream` |
+| `POST /channels`                                   | creates a Channel and starts its lead (201)                            |
+| `GET /channels/:id`                                | the detail SSE stream                                                  |
+| `PATCH`, `DELETE /channels/:id`                    | edits its name, purpose, lead model, or group, or deletes it (204)     |
+| `GET …/messages?before=<sequence>`                 | up to 100 older messages with the revision they were read at           |
+| `POST …/messages`                                  | posts a user message (201), idempotent by its client `id`              |
+| `POST …/read`                                      | advances the user's read position and returns `seenThrough`            |
+| `PUT`, `DELETE …/bookmarks/:sequence`              | bookmarks or unbookmarks a message (204)                               |
+| `POST …/members`                                   | creates a member and starts its onboarding (201)                       |
+| `PATCH`, `DELETE …/members/:agentId`               | edits a member's name, role, or model, or removes it (204)             |
+| `GET …/members/:agentId/models`                    | the models that member may switch to                                   |
+| `POST …/routines/:id/run`, `DELETE …/routines/:id` | runs a routine now or deletes it (204)                                 |
+| `DELETE …/artifacts/:artifactId`                   | unshares an artifact (204); clients percent-encode the ID              |
+| `POST …/lead-messages`                             | a peer lead's message, answered 204 once this lead accepts it          |
 
-`GET /api/v1/channels` serves the catalog `{ channels, members, lead, working }`. Each entry carries
-its `revision`, the Channel's detail revision, and `request`, its pending request message without
-reactions, or `null`, but omits `tasks`, which only the detail stream carries. `lead` is the profile
-every Channel's lead shares, with the Channel's ID as its own, so clients draw any lead without
-keeping a copy; it never appears in `members`. `working` lists, sorted, the leads and members whose
-Sessions are running, the fact presence uses, since native clients can't read Session activity.
+All paths are under `/api/v1`. The catalog is `{ channels, members, lead, working }`. Each entry
+carries its detail revision, pending request, and group but no tasks, which only the detail stream
+carries.
+`lead` is the one profile every lead shares, and `working` lists the agents whose Sessions are
+running, since native clients can't read Session activity. The catalog stream opens with a
+`snapshot` equal to the JSON body, then forwards `channel.*` events in commit order and `working`
+only when it changes. It has no cursor, so a reconnect replaces the client's catalog.
 
-The request chooses the representation: JSON by default with `Cache-Control: no-store`, or an SSE
-stream when it sends `Accept: text/event-stream`. Both set `Vary: Accept`. The stream opens with a
-`snapshot` event whose `catalog` equals the JSON body, then forwards `channel.*` events verbatim in
-commit order, so none repeats the snapshot or follows its Channel's deletion, and sends `working`
-only when the set changes. It has no cursor, so a reconnect opens a fresh snapshot that replaces the
-client's catalog. Native clients hold one catalog stream while active instead of polling.
+The detail stream sends a `snapshot` with the latest 100 messages and the pending request even
+outside that window. With `after` (including zero), it replays from that revision and sends
+`resumed`, or sends a replacement snapshot when the log no longer reaches it, and clients discard
+older loaded history. Deletion sends `deleted` and closes, including when the Channel is already
+gone. Reading the stream never acknowledges the Channel.
 
-### Detail stream
+A message `id` the Channel already has returns its stored message without delivering again, and an
+`id` from another Channel returns 422. A post carries its images and videos inline as base64, each
+at most 20 MB, so anything larger or of another type returns 400. Reading acknowledges completion
+but never answers a request.
+A member's provider is fixed when it's created, so a model from another provider returns 422.
 
-`GET /api/v1/channels/:channelId` streams SSE through `subscribeToChannel`. Its snapshot carries a
-`ChannelState` with the latest 100 public messages, roster, artifacts, routines, and the pending
-request even outside that message window, and its durable facts come from one transaction. Reads
-never acknowledge the Channel or expose private agent context. Artifacts carry their `id` and a
-Files serving URL. Each attachment is `{ name, url, mimeType }` with a Files serving URL, and agent
-tools map each one back to its absolute path.
+Errors follow every [`/api/v1` route](../workspace/AGENTS.md#ownership-and-extension). Bodies never
+repeat the IDs their path names. A path ID that names nothing returns 404, and a domain refusal
+such as a taken mention returns 422 with the message the browser shows. A failure can follow a
+committed change, so clients refresh authoritative state rather than retrying writes.
 
-The subscription establishes state and then delivers changes:
+## Clients
 
-- No cursor: send `{ type: "snapshot", state }` with one complete `ChannelState`.
-- `after` (including zero): replay contiguous durable events, then send `{ type: "resumed" }`. An
-  unavailable replay becomes a replacement snapshot; clients discard older loaded history and can
-  page it again.
-- Live durable events forward directly; the subscription keeps only its revision and rereads
-  nothing. Each read subscribes in its own continuation, with no I/O or timer between, so live
-  events continue its revision.
-- Deletion sends `{ type: "deleted", channelId }` and closes, including when the Channel is already
-  absent on connection.
+The browser's catalog is a [`reducedQuery`](../../shared/query.ts) that applies workspace events,
+and each open Channel is one streamed Query, reduced by `reduceChannelState`, that every pane and
+app showing it shares. `useChannels()` and `useChannel()` are also the app SDK's hooks, and a
+visualization reads with `mode: "passive"` so it never moves the user's read position.
 
 ### Messages and reads
 
@@ -499,16 +465,14 @@ editor, mention completion, and routine actions:
   its lead (201 with the Channel). `PATCH /api/v1/channels/:channelId` edits its name, purpose, or
   lead model and returns the Channel, and `DELETE` removes it (204).
 - `POST …/members` creates a member from `{ name, role?, model? }` and starts its onboarding (201
-  with the member). `PATCH …/members/:agentId` changes its name, role, or model (null inherits the
-  workspace default), and `DELETE` removes it (204). Both reach only members of the routed Channel;
-  the intrinsic lead is never one. Once a member's session exists, its provider is fixed: an
-  explicit model from another provider returns 422. Clearing the override with `model: null` remains
-  allowed: Sessions follows a compatible workspace default or keeps the session's provider, model,
-  and history when that default belongs to another provider.
-- `GET …/members/:agentId/models` returns `{ provider, models, defaultModel }` scoped like the
-  browser's member editor: `provider` is the session's provider, else the configured model's, else
-  null for no restriction. `defaultModel` is null when no compatible workspace default is
-  available; it describes a model choice, not permission to clear an override.
+  with the member). Its model is fixed when it's created, from the workspace default unless one is
+  given, so changing the default never moves a member. `PATCH …/members/:agentId` changes its name,
+  role, or model, and `DELETE` removes it (204). Both reach only members of the routed Channel; the
+  intrinsic lead is never one. A member's provider never changes, so a model from another provider
+  returns 422.
+- `GET …/members/:agentId/models` returns `{ provider, models, defaultModel }` for the member's own
+  provider, the choices the browser's member editor offers. `defaultModel` is null when no
+  compatible workspace default is available.
 - `POST …/routines/:routineId/run` wakes the lead with that routine now, and
   `DELETE …/routines/:routineId` removes it (204, or 404 when it is already gone).
 - `POST …/agents/:agentId/retry` wakes the lead or a member of the routed Channel again after a
@@ -732,6 +696,9 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   Sessions and Worker metadata, and the transcript holds only what was deliberately published.
 - Wakes are best effort. Mentions, follow-ups, wake commands, routines, check-ins, and lead messages
   use ordinary Session delivery, with no durable outbox.
+- A group files the Channel in the user's lists. Pinned or archived, its `group` lives on the row
+  and the catalog entry but not on `Channel`, so grouping moves no `updatedAt`, revision, or detail
+  event, and an archived Channel works exactly as before.
 - Agent IDs are unique across the server. An agent's ID is its Session ID, so clients join presence,
   rosters, and activity by ID alone.
 

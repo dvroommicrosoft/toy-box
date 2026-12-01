@@ -1,41 +1,64 @@
 # Session Runtime
 
-A session is Toy Box's core compute primitive: an addressable agent process that can outlive the browser that started it, receive queued messages, and serve multiple subscribers and callers. Its durable identity, provider history, workspace, and owned resources survive individual executions; `SessionExecution` is the one live incarnation currently processing that session's mailbox. This resembles the Erlang/Elixir process model as an architectural analogy, not as an implementation claim about isolation or fault tolerance.
+The runtime is Sessions' public server capability. It treats a session as an addressable agent
+process, loosely in the Erlang sense: its identity, provider history, workspace, and owned
+resources outlive any one execution, and `SessionExecution` is the one live incarnation working
+through its mailbox. Callers create, deliver to, subscribe to, wait on, and control sessions here,
+and never reach into [session state](../state/AGENTS.md) or a provider.
 
-The end user directly supervises an ordinary session. Managed features instead govern sessions they own. Every waiter uses the same session completion mechanism; a supervisor is distinguished by lifecycle authority, not a special kind of wait. It owns admission, concurrency, context, cancellation, recovery, and what to retain, delete, record, or publish when execution ends. The runtime supplies the common process mechanics and exact execution receipts without defining a generic supervisor abstraction.
+## Supervision
 
-```mermaid
-flowchart TB
-    User[End user] --> Operations
-    User --> Streaming
-    Caller[App, session, or other caller] --> Streaming
-    Caller --> Waiting
+The end user supervises an ordinary session directly, and a managed feature supervises the sessions
+it owns. A supervisor is distinguished by lifecycle authority rather than a special kind of wait:
+it decides admission, concurrency, cancellation, recovery, and what to retain, record, or publish
+when execution ends. The runtime supplies the process mechanics and exact completion receipts.
+Scenario policy stays with its owner rather than entering an enum, a strategy interface, a generic
+supervisor abstraction, or an alternate execution model.
 
-    subgraph Supervisors[Managed feature]
-        Owner[Scenario owner]
-        Policy[Ownership, concurrency, recovery, and terminal policy]
-        Owner --> Policy
-    end
+## Operations
 
-    Policy --> Operations
-    Policy --> Waiting
+- **Create** binds a draft's public ID to a provider through its first message, without changing
+  workspace identity.
+- **Recreate** gives a session a fresh history under the same public ID, as an Automation's next run
+  does. It takes creation's message and options, deletes the previous session without publishing
+  the deletion, so clients see a replacement, and removes the replacement if creation fails. The
+  caller chooses the model, and the role resolves from ownership. Automations owns its rule against
+  overlapping runs.
+- **Deliver** sends to an existing session. Once a session has history, resume isn't a separate
+  operation: the runtime starts an idle session's next turn or queues behind an active one, and
+  callers never choose, though a delivery to an active session may ask to join its running turn.
+- **Subscribe** brings a subscriber current from a revision, then streams the run until it ends.
+  Callers deliver without subscribing and subscribe separately, from the revision they held before
+  delivering. That replays the whole turn, so a fast first event can't fall between the two requests.
+- **Wait** resolves with `completed`, `failed`, or `timed_out`. A delivery receipt binds its caller
+  to the exact execution it started. A wait by session ID covers the live or latest persisted
+  execution, and also work a managed feature announced before its execution exists, which
+  [Workers](../../../workers/AGENTS.md) uses. A timeout ends only that caller's wait, never the
+  session.
+- **Control** covers abort, steering or cancelling queued input, rewinding an idle conversation,
+  rename, worktree operations, and deletion.
 
-    subgraph Runtime[Shared session runtime]
-        Operations[Create, recreate, restart, deliver, and abort]
-        Streaming[Stream a session]
-        Waiting[Wait for completion]
-        Process[SessionExecution: mailbox, state, events, exact completion]
-        Operations --> Process
-        Process --> Streaming
-        Process --> Waiting
-    end
+  subgraph Runtime[Shared session runtime]
+  Operations[Create, recreate, restart, deliver, and abort]
+  Streaming[Stream a session]
+  Waiting[Wait for completion]
+  Process[SessionExecution: mailbox, state, events, exact completion]
+  Operations --> Process
+  Process --> Streaming
+  Process --> Waiting
+  end
 
-    Process <--> Provider[Session provider and durable history]
-```
+**The mailbox.** Steering sends a queued user message into the running turn instead of opening a
+turn of its own. A `background` status means the assistant is ready while background work keeps
+the execution alive, so queued input drains without finishing it.
 
-## Session operations
+**Artifacts.** Files' artifact watcher outlives every execution. A live stream learns of artifact
+changes through canonical events, and an idle snapshot lists its files when loaded, so streams
+neither own watchers nor wait for artifact discovery when a turn completes.
 
-The runtime exposes the session operations directly:
+**Teardown.** Deletion removes owned sessions, settles any live execution, then hands every resource
+to the state registry. Runtime callers never release execution state or adjacent resources
+themselves.
 
 1. **Create** provider history through the first message. A draft already owns a public ID and optional files, and creation binds its ID to the selected provider without changing workspace identity.
 2. **Recreate** a session through a new first message, retaining its public ID. `recreateSession` takes the same message and creation options as `createSession`: it privately deletes the previous session and its resources, publishes a fresh draft, then creates through the normal provider path. The caller chooses the new model, and the role resolves from the Session's ownership. A failed creation removes the replacement draft. Automations is the main consumer and owns its rule against overlapping runs.
@@ -110,5 +133,5 @@ Transcript continuity belongs to the session event stream. Drafts, running and u
 - The top-level session server functions validate transport input and delegate. Runtime policy belongs here, Native translation belongs in [Providers](../../../providers/AGENTS.md), and authority or teardown belongs in [`../state/AGENTS.md`](../state/AGENTS.md).
 - [`../../model/reducer.ts`](../../model/reducer.ts) is the one transition function for live server state, provider history replay, browser streaming, and reconnect replay. Adding a second event interpretation path is an architectural regression.
 - Session deletion delegates complete resource teardown to the state registry; runtime callers must not release execution state or adjacent resources independently.
-- A restart drains through `drainSessions(timeoutMs)`, which `POST /api/v1/server/drain` calls before the process group is signaled: it stops idle sessions from starting turns, waits for live ones, then freezes delivery and records each session still running, with its unsent queued messages, in `interrupted_sessions` (Sessions' `state/interruptions.ts`). A message delivered during the drain is recorded for the next boot instead of starting or queuing. Sessions' startup takes every record once (`DELETE ... RETURNING`, so none resumes twice) and resumes it through `resumeOwnedSession`, with a `server_restarted` system message when a turn was cut, followed by the recorded messages. Ownership picks the delivery path: Channel agents wake through Channels, which keeps wakes coalescing. A resume that fails is logged and `recordSessionFailure` ends the idle session's cached transcript with the reason and how many queued messages were lost, and marks it unread, so the user sees why it stopped instead of a silent session.
+- A restart drains through `drainSessions(timeoutMs)`, which `POST /api/v1/server/drain` calls before the process group is signaled: it stops idle sessions from starting turns, waits for live ones, then freezes delivery and records each session still running, with its unsent queued messages, in `interrupted_sessions` (Sessions' `state/interruptions.ts`). A message delivered during the drain is recorded for the next boot instead of starting or queuing. Sessions' startup takes every record once (`DELETE ... RETURNING`, so none resumes twice) and resumes it through `resumeOwnedSession`, with a "Server restarted" system message when a turn was cut, followed by the recorded messages. Ownership picks the delivery path: Channel agents wake through Channels, which keeps wakes coalescing. A resume that fails is logged and `recordSessionFailure` ends the idle session's cached transcript with the reason and how many queued messages were lost, and marks it unread, so the user sees why it stopped instead of a silent session.
 - Process-wide registries survive development module reloads but not process restart. Durable recovery comes from provider history, SQLite metadata, and files, never from replay buffers or cached provider connections.

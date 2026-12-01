@@ -44,15 +44,10 @@ async function commitSettingsChange(patch: Partial<Settings>): Promise<Settings>
 export function deleteSessionWorkspaceState(sessionId: string): Promise<void> {
   deleteSavedDraft(`session:${sessionId}`);
   void persistDraft(`session:${sessionId}`).catch(reportDraftFailure);
-  // Reading inside the queue keeps this read-filter-write from racing a pin toggle.
+  // Reading inside the queue keeps this check from racing another settings change.
   return settingsChangeQueue.enqueue(async () => {
-    const { pinnedSessionIds, hyperSessionId } = await getSettings();
-    if (!pinnedSessionIds.includes(sessionId) && hyperSessionId !== sessionId) return;
-
-    await commitSettingsChange({
-      pinnedSessionIds: pinnedSessionIds.filter((pinnedId) => pinnedId !== sessionId),
-      hyperSessionId: hyperSessionId === sessionId ? null : hyperSessionId,
-    });
+    if ((await getSettings()).hyperSessionId !== sessionId) return;
+    await commitSettingsChange({ hyperSessionId: null });
   });
 }
 

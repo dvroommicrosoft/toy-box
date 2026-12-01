@@ -11,7 +11,6 @@ export async function getChannelAgentConfiguration(worker: Extract<Worker, { typ
   const channel = await new ChannelDatabase(await getStateDatabase()).getChannel(worker.channelId);
   if (!channel) throw new Error("Channel agent is incomplete.");
   const agent = channelAgentFromWorker(worker);
-  const model = agent.isLead ? channel.model : agent.model;
   // Only the lead hears its Channel's push servers, so only the lead answers through them.
   const push = agent.isLead
     ? await channelPushServerAgentConfiguration(channel, wakeChannelLeadWithPushEvent)
@@ -30,7 +29,7 @@ export async function getChannelAgentConfiguration(worker: Extract<Worker, { typ
       .filter(Boolean)
       .join("\n\n"),
     disableMemory: true as const,
-    ...(model ? { model } : {}),
+    model: agent.isLead ? channel.model : agent.model,
   };
 }
 

@@ -3,6 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { z } from "zod";
+import type { SystemMessageInput } from "@sessions/server/runtime";
 import type { Tool } from "@sessions/server/tools/definition";
 import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
 import { sharedMap } from "@/shared/server/processState";
@@ -44,6 +45,34 @@ export type PushServerDefinition = {
 
 /** A pushed event, as the lead receives it. */
 export type PushServerEvent = { source: string; content: string; meta: Record<string, string> };
+
+/** Wakes the lead with a pushed event. A server that repeats an identical event, such as "work is
+ *  available", needs one wake. */
+export function pushEventWake(event: PushServerEvent): SystemMessageInput {
+  return {
+    label: `${event.source}${event.meta.event ? `: ${event.meta.event}` : " event"}`,
+    body: event.content || undefined,
+    prompt: `Your push server ${JSON.stringify(event.source)} sent you an event:\n${channelEventTag(event)}\nAct on it as that server's instructions describe, using its tools.`,
+    coalesceKey: `channel_push_event:${event.source}:${JSON.stringify(event.meta)}:${event.content}`,
+  };
+}
+
+/** Renders a push event the way Claude Code shows one to a model, so a server's own instructions
+ *  about its `<channel>` events apply unchanged. Pushed text can't close the tag early. */
+function channelEventTag({ source, content, meta }: PushServerEvent): string {
+  const attributes = Object.entries({ source, ...meta })
+    .map(([key, value]) => `${key}="${escapeAttribute(value)}"`)
+    .join(" ");
+  return `<channel ${attributes}>\n${content.replace(/<(\/?channel\b)/gi, "&lt;$1")}\n</channel>`;
+}
+
+function escapeAttribute(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
 
 /** The push servers a directory names, run in and resolving relative paths against that directory.
  *  A directory without a config names none; an unreadable config throws. */

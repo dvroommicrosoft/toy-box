@@ -4,7 +4,7 @@ import { useViewport } from "@/shared/hooks/useViewport";
 import { useAttachments } from "./attachments/useAttachments";
 import type { ComposerInputHandle } from "./input/ComposerInput";
 
-/** What a composer sends: the draft's trimmed text and its images. */
+/** What a composer sends: the draft's trimmed text and its attachments. */
 export type ComposerMessage = { content: string; attachments?: Attachment[] };
 
 /** Delivers a message; a returned promise that rejects hands the message back to the composer
@@ -19,15 +19,18 @@ export function useComposerDraft({
   onValueChange,
   onSend,
   disabled = false,
+  attachments: attachmentOptions,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   /** Where Enter and the send button deliver the draft. */
   onSend: ComposerSend;
   disabled?: boolean;
+  /** The files it takes, which are images of any size unless given. */
+  attachments?: Parameters<typeof useAttachments>[0];
 }) {
   const inputRef = useRef<ComposerInputHandle>(null);
-  const attachments = useAttachments();
+  const attachments = useAttachments(attachmentOptions);
   /** Why the latest delivery failed, until the next one starts. */
   const [error, setError] = useState<string>();
   const { hydrated, isMobile } = useViewport();

@@ -11,9 +11,9 @@ import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletion
 import { agentCompletionSource } from "@channels/components/agents/agentCompletionSource";
 import {
   agentHandleFromName,
+  CHANNEL_ATTACHMENTS,
   channelArtifactsNewestFirst,
   channelAudienceLabel,
-  channelHasPendingRequest,
   channelTasksDiff,
   resolveChannelAudience,
   type ChannelAgent,
@@ -71,7 +71,7 @@ export function ChannelComposer({
   const channel = state?.channel;
   const diff = channelTasksDiff(channel?.tasks ?? []);
   const requests = state?.requests ?? [];
-  const needsReply = channel ? channelHasPendingRequest(channel) : false;
+  const needsReply = channel ? channel.requestSequence !== null : false;
   const [replyingTo, setReplyingTo] = useState<number>();
   const { lead, members, agents, bookmarks, presence, agent } = useChannelPane();
   // A reply answers its request while it's open, and otherwise only quotes it.
@@ -94,6 +94,7 @@ export function ChannelComposer({
       setReplyingTo(undefined);
     },
     disabled: !state,
+    attachments: CHANNEL_ATTACHMENTS,
   });
   const answer = (sequence: number, content: string) =>
     void draft.track(onSubmit({ content, answersRequestSequence: sequence }));

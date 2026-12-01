@@ -1,46 +1,41 @@
 # Files
 
-Files are browsable workspace resources that become live, editable surfaces. Agent changes appear without reopening a file, user edits persist back to disk, and edits to a shared file notify its owning agent so iteration continues in either direction. This feature owns file identity, validated filesystem operations, Query access, synchronization, browsing, and editor presentation.
+Files turns workspace files into live, editable surfaces. An agent's change appears without reopening the file, a user's edit persists back to disk, and an edit to a shared file tells its owning agent, so iteration runs in either direction. The feature owns file identity, validated filesystem operations, watching, browsing and picking, and the editor pane with its kinds.
 
-## Domain model
+## Where it ends
 
-An editor addresses one `WorkspaceFile`, whose `kind` is either `session` (an _artifact_: a path beneath a session's own artifacts directory) or `machine` (an absolute path on the host that the agent opened via `open_file`). The file on disk is the source of truth; Toy Box does not copy its content into pane or shared workspace state.
+An editor addresses one `WorkspaceFile`: a `session` file, which is an artifact beneath its session's artifacts directory, or a `machine` file at an absolute host path. Clients never encode physical storage. Every read, write, watch, serve, and worker operation carries that address, and one server resolver, `resolveWorkspaceFile`, maps it to a path.
 
-- Session files (artifacts) resolve beneath that session's durable artifacts directory. An Inbox entry and its managed session share one ID, so its artifact resolves as that session's file.
-- Machine files resolve to their own absolute path.
+Whiteboard (`.svg`) and Briefs (`.brief`) are host-neutral features that never import Files. Each gets a thin adapter in `components/editor/kinds/` that maps the file lifecycle into its contract. Apps owns `.toy` artifact apps and the installed definitions that open an extension, and Files only resolves which kind renders a file. An SDK canvas is a Sessions `canvas` pane with its own identity, so no part of the file lifecycle applies to it.
 
-Clients never encode physical storage. Read, write, watch, serve, and worker operations all carry the same `WorkspaceFile` address, and one server resolver (`resolveWorkspaceFile`) selects the absolute path.
-When an Agent shares an absolute path with a Channel, Files performs the inverse classification once
-so a path beneath Session storage remains a Session file rather than becoming a machine file. The
-model's `sessionFileFromPath` names the Session file a path addresses under any home, so a client,
-which doesn't know the server's home directory, can match a link an agent wrote; the server applies
-it only beneath its own Session storage.
-Shared tool projection derives that same identity from successful `open_file` / `close_file`
-calls' recorded path arguments; their results only acknowledge success.
+Other features use Files through its public surface rather than its storage:
 
-The pane carries one of three modes: `read`, `edit`, or `shared`. Read keeps content presentation-only while still allowing Markdown comments. Edit persists user changes without notifying the agent. Shared persists changes and notifies the owning session's agent. Ordinary session files open in edit mode, automation files open in read mode, and Inbox files open in shared mode with follow-up conversation through the managed session overlay.
+- **Sessions** discovers artifacts through `server/watcher`, completes `#` references from `fileQueries` search, builds linked editor panes with `createEditorPane`, and owns session-file teardown.
+- **Channels** turns paths an agent shares into file addresses with `workspaceFileFromAbsolutePath`, and a client matches the `file:` links agents write with `sessionFileFromPath`.
+- **Apps** hands a pane's `useFile` state to an app as `useOpenedFile`, and uses `FilePicker`, the mutations, and file reads.
+- **Inbox** opens artifact results as editor panes. Inbox and **Workers** resolve paths through `server/paths`.
+- Any feature brings a file forward with `useRevealFile` and offers "Open a file" with `OpenFileDialog`, so none reveals an editor pane itself.
+- `server/tools.ts` is the agent's file ingress.
 
-An SDK canvas is not an editor pane. It is an SDK-provided URL surface with its own identity and revision, so it does not participate in file read, write, watch, serve, or edit-message behavior. The built-in SVG drawing surface is distinct: its standard `.svg` file is an ordinary editable file and uses the full file lifecycle.
+## How a file unfolds
 
-## File operations
+1. **Open.** A pane's identity is the file's `workspaceFileId`, so opening a different file remounts the whole lifecycle while a mode change keeps it. Its mode is `read` (presentation only, though Markdown comments still persist), `edit` (saves without telling the agent), or `shared` (saves and tells the agent).
+2. **Read and watch.** `useFile` reads the file, then leases a watch to the tab's workspace connection. Every change after that arrives as a `file.changed` or `file.deleted` workspace event.
+3. **Edit.** Saves are debounced and serialized per file. Each save confirms the tab's cached copy, so the writer's own change notice is no news to it while every other surface of that file picks it up.
+4. **Notify.** Once a shared file's notifying writes pause for 8 seconds, from any tab or pane, its owning session receives one file-edit system message. The file is written first, and the message tells the agent to reread it rather than carrying its content.
+5. **Close.** Unmounting flushes pending edits and releases the lease, and closing the tab releases every lease with its connection.
 
-A file exposes seven operations with distinct transport needs:
+## Invariants
 
-| Operation | Contract                                                                                          |
-| --------- | ------------------------------------------------------------------------------------------------- |
-| Browse    | Validated RPC returns one directory's immediate children                                          |
-| Search    | Validated RPC ranks a directory's files, honoring Git ignores, for `#` completions                |
-| Create    | Validated RPC exclusively creates an empty machine file                                           |
-| Read      | Validated RPC returns UTF-8 content, null when the file isn't text, and modification time         |
-| Write     | Validated RPC persists UTF-8 content and returns the new modification time                        |
-| Watch     | Validated RPC leases a file to the tab's workspace connection; changes arrive as workspace events |
-| Serve     | `/api/serve/<scope>/<path>` returns raw bytes or media ranges for browser URLs                    |
+- The file on disk is the only truth. Pane and workspace state hold its address, never its content, so every surface, agent, and worker agrees on one version.
+- One resolver maps an address to a path for every operation, so one place decides what a client can reach.
+- No surface saves text over a file that isn't text. Such a file reads as null content and never mounts a text renderer.
+- A save never resets its writer's buffer, so a keystroke typed while a save is in flight is never lost.
+- Each mounted pane runs exactly one `useFile`.
+- A machine `.toy` file never executes. Only a session's own artifacts run as apps, so opening an arbitrary host file can't run its code.
+- The pane, not the renderer, owns worker inspection and cancellation, so session IDs, preview placement, and cancellation stay out of renderers and apps. A renderer authors its worker's prompt and metadata and interprets that metadata itself.
 
-The session composer's `#` picker turns a search result into an atomic `[Name](file:PATH)`
-reference using the shared `[label](kind:target)` codec. Sessions interprets its `file` kind.
-The label is a basename; the encoded
-target retains the complete returned path. This is presentation over ordinary message text,
-not another workspace file identity or file-loading path.
+## Changing it safely
 
 The route scope is a session id for an artifact or the literal `machine` for a host file. One resolver (`resolveWorkspaceFile`) maps that `WorkspaceFile` to an allowed absolute path for every operation: a session file resolves beneath its durable artifacts directory; a machine file resolves to its own absolute path.
 Serve responses are privately cached and revalidated from file metadata, so unchanged resources reuse browser-cached bytes without hiding edits.
