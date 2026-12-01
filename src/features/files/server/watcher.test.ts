@@ -1,8 +1,10 @@
 import { expect, mock, onTestFinished, spyOn, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { machineFile, sessionFile, type FileChange } from "../model";
 import { FileWatcher } from "./watcher";
@@ -13,6 +15,7 @@ async function setup() {
   const watcher = new FileWatcher(root);
   onTestFinished(async () => {
     watcher.dispose();
+    resolveProblems("files");
     mock.restore();
     await rm(directory, { recursive: true, force: true });
   });
@@ -213,4 +216,45 @@ test("input files do not publish artifact changes, and disposal stops publishing
   await Bun.sleep(75);
   expect(sessions).not.toHaveBeenCalledWith("session");
   expect(changes).toEqual([]);
+});
+
+test("watch failures are reported as workspace problems and resolved on release", async () => {
+  const { directory, watcher } = await setup();
+  const emitters: EventEmitter[] = [];
+  spyOn(fs, "watch").mockImplementation((() => {
+    const emitter = Object.assign(new EventEmitter(), { close() {} });
+    emitters.push(emitter);
+    return emitter;
+  }) as unknown as typeof fs.watch);
+  const path = join(directory, "machine.md");
+  const release = watcher.watch(machineFile(path), path);
+
+  emitters[0]?.emit("error", new Error("EMFILE"));
+  expect(getProblems()).toEqual([
+    {
+      id: `files:watch:${directory}`,
+      source: "Files",
+      message: `Unable to watch ${directory}: EMFILE`,
+    },
+  ]);
+  release();
+  expect(getProblems()).toEqual([]);
+});
+
+test("a failed artifact refresh is reported until a later refresh succeeds", async () => {
+  const { root, watcher } = await setup();
+  let fail = true;
+  watcher.observeArtifacts(async () => {
+    if (fail) throw new Error("boom");
+  });
+  const session = join(root, "session", "artifacts", "report.md");
+  await waitFor(() => {
+    void Bun.write(session, `${Math.random()}`);
+    return getProblems().some((problem) => problem.id === "files:artifacts:session");
+  });
+  fail = false;
+  await waitFor(() => {
+    void Bun.write(session, `${Math.random()}`);
+    return getProblems().length === 0;
+  });
 });

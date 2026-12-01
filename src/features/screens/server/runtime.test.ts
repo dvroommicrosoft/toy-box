@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { FrameSize, ScreenFrame, ScreenStatus } from "../model";
 import type { ScreenServerMessage } from "../model/protocol";
 import type { CaptureEvent, ScreenHelper } from "./helper";
@@ -13,6 +13,7 @@ function setup() {
   /** The size each start and resize gave the helper. */
   const sizes: string[] = [];
   const unavailable = new Set<string>();
+  let failResize = false;
   let launches = 0;
   let opening = Promise.resolve();
   let emit: (event: CaptureEvent, packet: Uint8Array) => void = () => {};
@@ -33,6 +34,7 @@ function setup() {
       return "Test window";
     },
     async resize(_, { width, height }) {
+      if (failResize) throw new Error("Resize refused.");
       sizes.push(`resize ${width}x${height}`);
     },
     stop: record("stop"),
@@ -50,6 +52,9 @@ function setup() {
   return {
     runtime,
     unavailable,
+    failResizes() {
+      failResize = true;
+    },
     calls,
     sizes,
     launches: () => launches,
@@ -69,6 +74,7 @@ function setup() {
       const viewer = {
         frames: [] as ScreenFrame[],
         states: [] as Extract<ScreenServerMessage, { type: "state" }>[],
+        errors: [] as string[],
         closed: false,
         hasControl: () => viewer.states.at(-1)?.hasControl ?? false,
       };
@@ -77,8 +83,11 @@ function setup() {
         {
           id: viewerId,
           send(data) {
-            if (typeof data === "string") viewer.states.push(JSON.parse(data));
-            else viewer.frames.push(frames.get(data)!);
+            if (typeof data === "string") {
+              const message = JSON.parse(data) as ScreenServerMessage;
+              if (message.type === "error") viewer.errors.push(message.message);
+              else if (message.type === "state") viewer.states.push(message);
+            } else viewer.frames.push(frames.get(data)!);
           },
           close() {
             viewer.closed = true;
@@ -257,4 +266,15 @@ test("closing for a restart lets go of the helper and reconnects viewers to a ne
   expect(reconnected.states.at(-1)?.status).toBe("live");
   expect(f.launches()).toBe(2);
   expect(f.calls).toEqual(["start", "close", "start"]);
+});
+
+test("a resize the helper refuses is reported to the viewers", async () => {
+  const f = setup();
+  const viewer = await f.view("a", "window", PANE);
+  f.failResizes();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  f.runtime.resize("window", "a", { width: 900, height: 700 });
+  await settle();
+  error.mockRestore();
+  expect(viewer.errors).toEqual(["Unable to resize this screen: Resize refused."]);
 });

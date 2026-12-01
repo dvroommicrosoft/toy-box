@@ -157,6 +157,13 @@ class TerminalManager {
         this.#resetTerminal();
         this.#attachment?.onClose?.();
         break;
+
+      // Keep the screen so the message stays visible; typing reconnects.
+      case "error":
+        this.#connection.close();
+        this.#xterm?.write(`\r\n\x1b[31m${msg.message}\x1b[0m\r\n`);
+        this.#attachment?.onClose?.();
+        break;
     }
   }
 

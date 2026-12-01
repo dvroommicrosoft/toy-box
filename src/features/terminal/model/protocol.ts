@@ -20,4 +20,7 @@ export const terminalClientMessageSchema = z.discriminatedUnion("type", [
 
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
-export type TerminalServerMessage = { type: "ready"; resumed: boolean } | { type: "exit" };
+export type TerminalServerMessage =
+  | { type: "ready"; resumed: boolean }
+  | { type: "exit" }
+  | { type: "error"; message: string };

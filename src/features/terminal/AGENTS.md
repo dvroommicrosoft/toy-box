@@ -23,10 +23,11 @@ Every browser tab creates a stable `clientId` in session storage. That ID owns z
 
 ### Server control
 
-| Message | Meaning                                                                                      |
-| ------- | -------------------------------------------------------------------------------------------- |
-| `ready` | The PTY is available; `resumed` distinguishes creation from reconnection and precedes replay |
-| `exit`  | The shell process exited and the client should close its terminal surface                    |
+| Message | Meaning                                                                                                                                          |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ready` | The PTY is available; `resumed` distinguishes creation from reconnection and precedes replay                                                     |
+| `exit`  | The shell process exited and the client should close its terminal surface                                                                        |
+| `error` | The shell couldn't start, the cap was hit, or its process failed; the client writes `message` in red and stops reconnecting until the user types |
 
 Binary client messages are written directly to PTY stdin. The scrollback buffer parses PTY output before the runtime sends those bytes to the active socket. Backpressure protects the server by skipping a socket whose buffered output exceeds the configured limit.
 
