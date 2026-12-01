@@ -1,7 +1,8 @@
 // Keeps 3100 on origin/main, which both this checkout and Guild's delivery push to. It pushes
 // local commits on main, fast-forwards main to what others pushed, and deploys origin/main.
 // The git hooks run it after each commit or merge on main, and the dev.toybox.sync launch agent
-// (`bun scripts/sync.ts install`) runs it every minute so commits pushed elsewhere deploy too.
+// (`bun scripts/sync.ts install`) runs it every POLL_SECONDS so commits pushed elsewhere deploy
+// too.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -10,6 +11,9 @@ import { $ } from "bun";
 import { failedToDeploy, REPOSITORY, servedRoot } from "./releases.ts";
 
 const LABEL = "dev.toybox.sync";
+// Each second of the poll is wait before a landed commit deploys; a run with nothing new costs one
+// fetch.
+const POLL_SECONDS = 15;
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
 ) as Record<string, string>;
@@ -49,7 +53,7 @@ async function sync() {
     await git("fetch", "--quiet", "origin", "main");
   }
   const target = (await git("rev-parse", "origin/main")).text().trim();
-  // A failed commit waits for the next one to land instead of rerunning every minute.
+  // A failed commit waits for the next one to land instead of rerunning on every poll.
   if (target === basename(servedRoot()) || failedToDeploy(target)) return;
   await $`${process.execPath} ${join(import.meta.dir, "deploy.ts")} ${target} --skip-failed`
     .cwd(REPOSITORY)
@@ -72,7 +76,7 @@ function install() {
   <key>WorkingDirectory</key><string>${REPOSITORY}</string>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>${dirname(process.execPath)}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
-  <key>StartInterval</key><integer>60</integer>
+  <key>StartInterval</key><integer>${POLL_SECONDS}</integer>
   <key>StandardOutPath</key><string>/tmp/toy-box-deploy.log</string>
   <key>StandardErrorPath</key><string>/tmp/toy-box-deploy.log</string>
 </dict>
