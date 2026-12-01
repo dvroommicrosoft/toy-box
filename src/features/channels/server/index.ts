@@ -324,8 +324,18 @@ export async function waitForChannelAgents(
   return completions.map(({ status }, index) => ({ agentId: agentIds[index]!, status }));
 }
 
-/** Reads from the agent's cursor and advances it. */
-export async function readChannelUnread(agentId: string) {
+type ChannelUnreadRead = Awaited<ReturnType<typeof readChannel>> & {
+  isInitialRead: boolean;
+};
+
+/**
+ * Reads from the agent's cursor and advances it once `project` has turned the read into its
+ * result, so a read whose result fails to build leaves its messages unread.
+ */
+export async function readChannelUnread<Result>(
+  agentId: string,
+  project: (read: ChannelUnreadRead) => Result | Promise<Result>,
+): Promise<Result> {
   const database = new ChannelDatabase(await getStateDatabase());
   const agent = await requireChannelAgent(agentId);
   const channel = await database.getChannel(agent.channelId);
@@ -342,8 +352,9 @@ export async function readChannelUnread(agentId: string) {
     messages,
     readThrough < channel.latestSequence,
   );
+  const projection = await project({ ...result, isInitialRead: agent.seenThrough === 0 });
   await database.markAgentSeen(agent.id, readThrough);
-  return { ...result, isInitialRead: agent.seenThrough === 0 };
+  return projection;
 }
 
 async function assembleChannelRead(

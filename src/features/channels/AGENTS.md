@@ -317,7 +317,8 @@ an experiment. No scenario covers ordinary Sessions' `channelTools` yet.
 ### Reading and posting
 
 Agent `read_channel` moves forward from the agent's private `seenThrough` and advances it, so every
-view shares one cursor. The compact default returns what's new and open for the caller,
+view shares one cursor. It advances only once the tool's result is built, so a failed read leaves
+its messages unread for the next one. The compact default returns what's new and open for the caller,
 `detail: "full"` adds what reorientation and final review need, `detail: "tasks"` returns just the
 complete task tree, and a zero cursor always returns full context. The tool description owns the
 exact fields. Passive Session reads page backward without changing read state.

@@ -168,8 +168,9 @@ const readChannelForAgentTool = defineTool("read_channel", {
   parameters: z.object({ detail: channelReadDetailSchema.optional() }),
   handler: async ({ detail = "compact" }, { sessionId }) => {
     const { readChannelUnread } = await import("@channels/server");
-    const result = await readChannelUnread(sessionId);
-    return channelReadForTool(result, result.isInitialRead ? "full" : detail, sessionId);
+    return readChannelUnread(sessionId, (read) =>
+      channelReadForTool(read, read.isInitialRead ? "full" : detail, sessionId),
+    );
   },
 });
 

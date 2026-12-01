@@ -59,7 +59,9 @@ const {
   messageChannelLead,
   postChannelMessage,
   readChannel,
+  readChannelUnread,
   removeChannelMember,
+  requireChannelAgent,
   resolveChannelRequestForUser,
   runChannelRoutine,
   setChannelAgentStatus,
@@ -733,6 +735,40 @@ test("agents receive full context until their read cursor advances, whatever det
     hasMore: false,
     requests: [],
   });
+});
+
+async function channelWithUnreadMessage() {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Cursor", ...CHANNEL_DEFAULTS });
+  const { message } = await channels.appendMessage({
+    channelId: channel.id,
+    id: "kickoff",
+    sender: { type: "user" },
+    content: "Start here.",
+  });
+  return { agentId: channel.id, message };
+}
+
+const readContents = (read: Awaited<ReturnType<typeof readChannel>>) =>
+  read.messages.map(({ content }) => content);
+
+test("an agent read whose result fails to build leaves its messages unread", async () => {
+  const { agentId } = await channelWithUnreadMessage();
+  const failure = new Error("projection failed");
+  await expect(
+    readChannelUnread(agentId, () => {
+      throw failure;
+    }),
+  ).rejects.toBe(failure);
+  expect((await requireChannelAgent(agentId)).seenThrough).toBe(0);
+  expect(await readChannelUnread(agentId, readContents)).toEqual(["Start here."]);
+});
+
+test("an agent read advances its cursor past what it returned", async () => {
+  const { agentId, message } = await channelWithUnreadMessage();
+  expect(await readChannelUnread(agentId, readContents)).toEqual(["Start here."]);
+  expect((await requireChannelAgent(agentId)).seenThrough).toBe(message.sequence);
+  expect(await readChannelUnread(agentId, readContents)).toEqual([]);
 });
 
 test("compact reads scope tasks and live statuses without losing idle authors or full context", async () => {
