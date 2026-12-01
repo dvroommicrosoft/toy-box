@@ -6,20 +6,26 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent,
   type Ref,
 } from "react";
 import { useHydrated } from "@tanstack/react-router";
 import { cn } from "@/shared/utils";
 import {
   composerContents,
+  composerTextAfter,
+  composerTextBefore,
   composerInputDeletion,
   composerSelection,
   composerValue,
   focusComposer,
+  isInsideComposerCodeFence,
   insertComposerText,
   prepareComposer,
+  selectComposerOffset,
   selectedComposerRange,
   selectedComposerText,
+  shouldOpenComposerCodeFence,
   type ComposerReferences,
   type ComposerSelection,
 } from "./dom";
@@ -31,13 +37,14 @@ export type ComposerInputHandle = {
 };
 type Props = Omit<
   ComponentProps<"div">,
-  "children" | "onChange" | "onSelect" | "defaultValue" | "ref"
+  "children" | "onChange" | "onSelect" | "defaultValue" | "ref" | "onKeyDown"
 > & {
   ref?: Ref<ComposerInputHandle>;
   value: string;
   onValueChange: (value: string) => void;
   /** The caret's editable text run; undefined while unfocused, composing, or on a reference. */
   onSelectionChange?: (selection: ComposerSelection | undefined) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>, insideCodeFence: boolean) => void;
   onOverflowChange?: (overflowing: boolean) => void;
   references?: ComposerReferences;
   placeholder?: string;
@@ -152,11 +159,11 @@ export function ComposerInput({
     }
     reportSelection();
   }
-  function insert(range: Range, text: string): boolean {
+  function insert(range: Range, text: string, caretOffset?: number): boolean {
     const editor = editorRef.current;
     if (!editor || disabled || composing.current || !editor.contains(range.commonAncestorContainer))
       return false;
-    const applied = insertComposerText(editor, range, text, references);
+    const applied = insertComposerText(editor, range, text, references, caretOffset);
     if (!applied) {
       setError("The browser could not edit this message. Your draft has been kept.");
       return false;
@@ -196,6 +203,33 @@ export function ComposerInput({
     const range = editor && selectedComposerRange(editor);
     if (range) insert(range, text);
   }
+  function input(event: InputEvent) {
+    const editor = editorRef.current;
+    if (
+      editor &&
+      event.inputType === "insertText" &&
+      event.data === "`" &&
+      !event.isComposing &&
+      !composing.current
+    ) {
+      const range = selectedComposerRange(editor);
+      if (range?.collapsed && shouldOpenComposerCodeFence(composerTextBefore(editor, range))) {
+        const selection = composerSelection(editor, insert);
+        if (selection?.replace(selection.caret - 3, selection.caret, "```\n\n```", 4)) return;
+      }
+    }
+    publish();
+  }
+  function leaveCodeFence(editor: HTMLDivElement, before: string, after: string) {
+    const closingEnd = before.length + 4;
+    if (after[4] === "\n") {
+      selectComposerOffset(editor, closingEnd + 1);
+      reportSelection();
+    } else {
+      selectComposerOffset(editor, closingEnd, true);
+      insertAtSelection("\n");
+    }
+  }
   useImperativeHandle(ref, () => ({ focus, isComposing: () => composing.current }));
   function copy(event: React.ClipboardEvent<HTMLDivElement>, cut: boolean) {
     const range = selectedComposerRange(event.currentTarget);
@@ -229,7 +263,7 @@ export function ComposerInput({
           disabled && "cursor-not-allowed opacity-50",
           className,
         )}
-        onInput={publish}
+        onInput={(event) => input(event.nativeEvent)}
         onFocus={reportSelection}
         onBlur={reportSelection}
         onCompositionStart={() => {
@@ -246,10 +280,19 @@ export function ComposerInput({
         }}
         onKeyDown={(event) => {
           if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-          onKeyDown?.(event);
+          const editor = event.currentTarget;
+          const range = event.key === "Enter" ? selectedComposerRange(editor) : undefined;
+          const before = range?.collapsed ? composerTextBefore(editor, range) : "";
+          const insideCodeFence = range?.collapsed && isInsideComposerCodeFence(before);
+          onKeyDown?.(event, !!insideCodeFence);
           if (!event.defaultPrevented && event.key === "Enter") {
             event.preventDefault();
-            insertAtSelection("\n");
+            if (insideCodeFence && !event.metaKey && !event.ctrlKey) {
+              const after = range ? composerTextAfter(editor, range) : "";
+              if (before.endsWith("\n") && after.startsWith("\n```"))
+                leaveCodeFence(editor, before, after);
+              else insertAtSelection("\n");
+            } else insertAtSelection("\n");
           }
         }}
         onCopy={(event) => copy(event, false)}

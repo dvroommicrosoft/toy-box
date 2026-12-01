@@ -88,13 +88,17 @@ export function Composer<Item extends CompletionItem>({
           references={references}
           onOverflowChange={onOverflowChange}
           className={inputClassName}
-          onKeyDown={(event) => {
+          onKeyDown={(event, insideCodeFence) => {
             // An open menu takes keys first, then the host, then the composer's conventions.
             completions.handleKeyDown(event);
             if (!event.defaultPrevented) onKeyDown?.(event);
             if (event.defaultPrevented) return;
             // Enter sends and Shift+Enter breaks the line; Backspace on an empty draft drops an image.
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              (!insideCodeFence || event.metaKey || event.ctrlKey)
+            ) {
               event.preventDefault();
               draft.submit();
             } else if (event.key === "Backspace" && !draft.value && attachments.items.length) {

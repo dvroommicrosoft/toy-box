@@ -1,7 +1,7 @@
 import { useContext, type ReactNode } from "react";
 import { defaultRemarkPlugins, type Components } from "streamdown";
 import { splitAgentMentionText } from "@channels/model";
-import { Markdown } from "@/shared/ui/markdown";
+import { codePlugins, Markdown } from "@/shared/ui/markdown";
 import { cn } from "@/shared/utils";
 import { ChannelPaneContext } from "../pane/ChannelPaneContext";
 
@@ -138,6 +138,7 @@ export function AgentMentionMarkdown({
   return (
     <Markdown
       preserveLineBreaks
+      plugins={codePlugins}
       remarkPlugins={remarkPlugins}
       allowedTags={allowedTags}
       components={onAccent ? accentComponents : components}
