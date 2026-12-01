@@ -27,4 +27,12 @@ export default [
     ALTER TABLE worktrees DROP COLUMN lines_added;
     ALTER TABLE worktrees DROP COLUMN lines_removed;
   `,
+  `
+    CREATE TABLE IF NOT EXISTS interrupted_sessions (
+      session_id  TEXT PRIMARY KEY,
+      interrupted INTEGER NOT NULL,
+      messages    TEXT NOT NULL,
+      recorded_at INTEGER NOT NULL
+    );
+  `,
 ];

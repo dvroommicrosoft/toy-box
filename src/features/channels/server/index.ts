@@ -28,7 +28,7 @@ import {
 } from "@channels/model";
 import { workspaceFileFromAbsolutePath } from "@files/server/paths";
 import { deliverSessionMessage, waitForSessions } from "@sessions/server/runtime";
-import type { SessionSystemMessage } from "@sessions/model";
+import type { SessionMessage, SessionSystemMessage } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
 import { getStateDatabase } from "@/server/database";
 import { NotFoundError, RefusalError } from "@/shared/server/http";
@@ -617,6 +617,18 @@ export function publishChannelChange({ channelId, events, channel }: ChannelChan
     }
   }
   if (channel) broadcast({ type: "channel.upserted", channel: catalogEntry(channel) });
+}
+
+/** Resume a Channel agent a server stop interrupted. Each message wakes it as any other would,
+ *  so wakes coalesce and its waiting status clears as usual. */
+export async function resumeChannelAgent(
+  agentId: string,
+  messages: SessionMessage[],
+): Promise<void> {
+  for (const message of messages) {
+    if (message.role === "system") await wakeChannelAgent(agentId, message.content);
+    else await deliverSessionMessage(agentId, message);
+  }
 }
 
 async function wakeChannelAgent(

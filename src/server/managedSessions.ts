@@ -2,7 +2,7 @@
 // Sessions supplies execution and teardown; managing features supply ownership
 // and presentation policy without entering the Session kernel.
 
-import type { SessionOwnership, SessionsState } from "@sessions/model";
+import type { SessionMessage, SessionOwnership, SessionsState } from "@sessions/model";
 import { getSessionsActivity } from "@sessions/server/state/activity";
 import { workerParentSessionId } from "@workers/model";
 import { draftSessionId, type DraftKey } from "@workspace/model/state/drafts";
@@ -73,6 +73,26 @@ export async function resolveSessionType(sessionId: string) {
 export async function deleteOwnedSessions(sessionId: string): Promise<void> {
   const { deleteWorkersForSession } = await import("@workers/server");
   await deleteWorkersForSession(sessionId);
+}
+
+/** Resume a Session a server stop interrupted with the messages it was owed, through its
+ *  owner's delivery path when it has one. */
+export async function resumeOwnedSession(
+  sessionId: string,
+  messages: SessionMessage[],
+): Promise<void> {
+  const { getWorker } = await import("@workers/server");
+  if ((await getWorker(sessionId))?.type === "channel") {
+    const { resumeChannelAgent } = await import("@channels/server");
+    return resumeChannelAgent(sessionId, messages);
+  }
+  const { deliverSessionMessage } = await import("@sessions/server/runtime");
+  for (const message of messages) {
+    await deliverSessionMessage(
+      sessionId,
+      message.role === "system" ? { ...message, systemMessage: message.content } : message,
+    );
+  }
 }
 
 /** Remove feature ownership after the shared Session resource is gone. */

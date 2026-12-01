@@ -18,7 +18,8 @@ import * as sessionRegistry from "@sessions/server/state/registry";
 import { loadSessionSnapshot, refreshSessionSnapshot } from "@sessions/server/state/snapshots";
 import { broadcast } from "@workspace/server/events";
 import { deleteOwnedSessions } from "@/server/managedSessions";
-import { sharedMap } from "@/shared/server/processState";
+import { getProcessValue, sharedMap } from "@/shared/server/processState";
+import { recordInterruption } from "../state/interruptions";
 import {
   completionResult,
   SessionExecution,
@@ -34,6 +35,37 @@ const executions = sharedMap<SessionExecution | Promise<SessionExecution>>("sess
 
 // Sessions whose owner runs work before their live execution exists remain waitable by ID.
 const expectedCompletions = sharedMap<Promise<SessionCompletion>>("expected-session-completions");
+
+// While draining, no idle session starts a turn; once frozen, no delivery reaches a live one
+// either, since the server is about to stop and a mailbox would not survive it.
+const drain = getProcessValue("session-drain", () => ({
+  phase: "running" as "running" | "draining" | "frozen",
+}));
+
+const DRAIN_POLL_MS = 200;
+
+/** Stop starting turns and wait up to `timeoutMs` for live ones to finish, then record each one
+ *  still running, with its unsent messages, for the next boot to resume. Answers at once when
+ *  idle. Messages delivered meanwhile are recorded rather than lost. */
+export async function drainSessions(timeoutMs: number): Promise<{ interrupted: string[] }> {
+  drain.phase = "draining";
+  const deadline = Date.now() + timeoutMs;
+  while (executions.size > 0 && Date.now() < deadline) await Bun.sleep(DRAIN_POLL_MS);
+  drain.phase = "frozen";
+
+  const interrupted: string[] = [];
+  for (const sessionId of [...executions.keys()]) {
+    const execution = await currentSessionExecution(sessionId);
+    if (!execution) continue;
+    await recordInterruption({
+      sessionId,
+      interrupted: true,
+      messages: execution.pendingMessages(),
+    });
+    interrupted.push(sessionId);
+  }
+  return { interrupted };
+}
 
 /** Answer waits for a session with its owner's completion until a later execution replaces it. */
 export function expectSessionCompletion(
@@ -211,6 +243,20 @@ async function deliver(sessionId: string, message: MessageInput, create?: Sessio
   const normalizedMessage = normalizeMessage(message);
   let retriedFinishedExecution = false;
   let retriedStaleSession = false;
+
+  if (drain.phase === "frozen" && create) {
+    throw new Error("The server is restarting. Try again in a moment.");
+  }
+  if (
+    drain.phase === "frozen" ||
+    (drain.phase === "draining" && !create && !executions.has(sessionId))
+  ) {
+    await recordInterruption({ sessionId, interrupted: false, messages: [normalizedMessage] });
+    return {
+      disposition: "queued" as const,
+      waitForCompletion: async (): Promise<SessionCompletion> => ({ status: "timed_out" }),
+    };
+  }
 
   for (;;) {
     try {

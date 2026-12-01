@@ -210,6 +210,13 @@ export class SessionExecution {
     );
   }
 
+  /** The messages not yet with the provider, which a stop would lose. */
+  pendingMessages(): SessionMessage[] {
+    return this.#sessionState.queuedMessages
+      .filter(({ status }) => status !== "submitted")
+      .map(messageFromQueue);
+  }
+
   getSessionState(): SessionState {
     return this.#sessionState;
   }

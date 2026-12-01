@@ -222,6 +222,12 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
   server stopped, naming it, with a null exit code. A waiting status set while it runs names it as
   `wakeCommand`, which the member list shows in place of a follow-up's countdown.
 
+A server restart drains first, so a turn running then usually finishes. One cut at the drain's bound,
+or a wake that arrived during the drain, is recorded by Sessions and replayed on the next boot
+through `resumeChannelAgent`: each recorded message wakes its agent through the usual wake path, so
+wakes coalesce, an interrupted agent first hears a `server_restarted` message, and its waiting status
+clears.
+
 ### Across Channels
 
 - Let the lead list Channels with the same `list_channels`, including those on the owner's peer

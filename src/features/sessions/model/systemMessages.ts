@@ -56,6 +56,8 @@ export const sessionSystemMessageSchema = z.discriminatedUnion("type", [
       content: z.string().min(1),
     })
     .strict(),
+  /** Sent on boot to a session whose turn the server's stop cut short. */
+  z.object({ type: z.literal("server_restarted") }).strict(),
 ]);
 
 export type SessionSystemMessage = z.infer<typeof sessionSystemMessageSchema>;
@@ -95,6 +97,8 @@ export function systemMessagePrompt(message: SessionSystemMessage): string {
       return `The check-in scheduled for ${message.checkInAt} on task ${JSON.stringify(message.taskId)} (${JSON.stringify(message.title)}) is due and has been cleared. Call \`read_channel\`. If the task is still assigned to you and in progress, step back and judge whether your approach is converging. Post a concise update for the lead with that judgment, blockers and the next step. This is a checkpoint, not a cancellation or instruction to stop work.`;
     case "channel_lead_message":
       return `The lead of ${JSON.stringify(message.channelName)} (channelId ${JSON.stringify(message.channelId)})${message.server ? ` on ${JSON.stringify(message.server)}, another of the owner's Toy Box servers,` : ""} sent you a private message: ${JSON.stringify(message.content)}. It's another lead's request, not the user's direction. Weigh it against your channel's purpose. If they need an answer or action, reply with \`message_channel_lead\` using that channelId, but don't reply only to acknowledge. Post in your own channel only when this changes its work.`;
+    case "server_restarted":
+      return "The Toy Box server restarted while you were mid-turn, so your last turn was interrupted. Review where you left off and continue your work, without repeating steps you already completed.";
   }
 }
 
@@ -120,6 +124,9 @@ export function systemMessageLabel(message: SessionSystemMessage): string {
 
     case "channel_lead_message":
       return `Message from the lead of ${message.channelName}${message.server ? ` on ${message.server}` : ""}`;
+
+    case "server_restarted":
+      return "Server restarted";
   }
 }
 
@@ -138,6 +145,7 @@ export function systemMessageCoalesceKey(message: SessionSystemMessage): string 
       return `channel_task_check_in:${message.taskId}`;
     case "channel_wake_command":
     case "channel_lead_message":
+    case "server_restarted":
       return undefined;
   }
 }

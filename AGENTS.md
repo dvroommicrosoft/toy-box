@@ -10,7 +10,7 @@ Native provider activity is translated into canonical `SessionEvent`s. One pure 
 
 Automations, Inbox, Hyper, and Workers govern managed-session lifecycles while reusing that same runtime rather than defining alternate execution models. Files open as live, editable editor surfaces that can notify their owning session. Ordered state that a client reduces, such as a session transcript or a channel conversation, travels through a replayable stream per resource. Every other change is an at-most-once hint on one shared update stream per tab, including file changes, and missed hints are recovered from authoritative snapshots or query refetches. That stream is also the tab's connection: server resources a tab holds, such as file watches, attach to it and end with it.
 
-Toy Box currently assumes one trusted, coordinating server process for one owner; it does not provide an authentication boundary or horizontal coordination. Provider history, SQLite metadata, worktrees, and artifact files survive restarts; active execution, replay buffers, workspace coordination, and terminal PTYs do not.
+Toy Box currently assumes one trusted, coordinating server process for one owner; it does not provide an authentication boundary or horizontal coordination. Provider history, SQLite metadata, worktrees, and artifact files survive restarts; active execution, replay buffers, workspace coordination, and terminal PTYs do not. A restart drains first, so running turns finish or, past a bound, are recorded in SQLite and resumed on the next boot.
 
 ### Feature conventions
 
@@ -86,7 +86,7 @@ Run `bun run check` (format, lint, and typecheck) and `bun run test`, and fix wh
 
 When several agents share this working tree, as in a Toy Box channel:
 
-- Only the user commits and decides when to restart the server on port 3100. When they ask you to restart it, run `bun run restart` and end your turn; the restart waits for that. Leave git alone, and edit only your area's files that no one else is editing.
+- Only the user commits and decides when to restart the server on port 3100. When they ask you to restart it, run `bun run restart` (optionally with a port) and end your turn; the restart drains the server, waiting up to three minutes for running turns, yours included, to finish. Turns still running then resume on the new server with a restart notice. Leave git alone, and edit only your area's files that no one else is editing.
 - **Fast lane.** A change that stays in your area, needs no plan, and doesn't remove or rename an export goes straight into the tree. If it needs dogfooding, use 3100. It's reviewed after it lands.
 - **Full lane.** Everything else is planned in the channel and cleared by a design review and each affected owner before it lands. A change that overlaps another, removes or renames an export, or could break the server is built in a scratch copy, measured there with `bun run domain diff <shared tree>`, applied in one write, and dogfooded on an isolated HOME. A change to process state lands with a 3100 restart.
 - Stay focused. Diagnose a bug found along the way and log it in the channel's findings artifact instead of fixing it, unless the change can't ship without it.

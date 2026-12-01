@@ -109,6 +109,9 @@ type Relaunch = (command: string) => never;
 /** Relaunches even when a feature's cleanup hangs. */
 const RESTART_DEADLINE_MS = 15_000;
 
+/** How long running turns may finish before a restart stops them to resume after it. */
+const RESTART_DRAIN_MS = 3 * 60_000;
+
 /** Shuts down as Ctrl+C does, then becomes the installed release, which it answers with. Refuses
  *  when it couldn't come back. */
 export async function restartServer() {
@@ -124,8 +127,14 @@ export async function restartServer() {
   // Every feature registered its close hook at boot, so this one relaunches after their cleanup.
   const restart = () => relaunch(installed.command);
   useNitroHooks().hook("close", restart);
-  setTimeout(restart, RESTART_DEADLINE_MS);
-  process.kill(process.pid, "SIGTERM");
+  // Turns still running at the deadline are recorded, and resume once the new release boots.
+  const { drainSessions } = await import("@sessions/server/runtime");
+  void drainSessions(RESTART_DRAIN_MS)
+    .catch((error: unknown) => console.error("Failed to drain sessions before restarting:", error))
+    .then(() => {
+      setTimeout(restart, RESTART_DEADLINE_MS);
+      process.kill(process.pid, "SIGTERM");
+    });
   return installed.version;
 }
 
