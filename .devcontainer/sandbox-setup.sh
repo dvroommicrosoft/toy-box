@@ -5,7 +5,7 @@
 set -eu
 ts() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 ts "sandbox setup starts"
-STAMP=/etc/aitools/toybox-bun
+STAMP=/etc/aitools/toybox-bun-v2
 if command -v bun >/dev/null 2>&1 && [ -f "$STAMP" ]; then
   ts "toolchain present (bun $(bun --revision)), nothing to install"; exit 0
 fi
@@ -19,5 +19,8 @@ ts "Bun"
 curl -fsSL --retry 3 https://bun.sh/install | BUN_INSTALL=/usr/local bash >/dev/null
 /usr/local/bin/bun upgrade --canary
 ln -sf /usr/local/bin/bun /usr/local/bin/bunx
+ts "Chromium system libraries for Playwright screenshots"
+apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 update -qq
+/usr/local/bin/bunx playwright@latest install-deps chromium >/dev/null
 mkdir -p /etc/aitools && /usr/local/bin/bun --revision > "$STAMP"
 ts "sandbox setup done (bun $(cat "$STAMP"))"
