@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Deploy } from "./releases.ts";
+import { type Deploy, parseDeploys } from "./releases.ts";
 import { formatReport, median, mergeToLive } from "./deploy-report.ts";
 
 const minute = 60_000;
@@ -70,4 +70,11 @@ test("formatReport names the failed step and flags a missed target", () => {
   expect(report).toContain(
     "Median 40m 0s (target 20m 0s, missed), worst 50m 0s (target 30m 0s, missed).",
   );
+});
+
+test("parseDeploys reads appended git notes, which put a blank line between records", () => {
+  const record = deploy(a, 1, 3, "deployed");
+  const note = `${JSON.stringify(record)}\n\n${JSON.stringify({ ...record, outcome: "failed" })}\n`;
+
+  expect(parseDeploys(note).map((parsed) => parsed.outcome)).toEqual(["deployed", "failed"]);
 });

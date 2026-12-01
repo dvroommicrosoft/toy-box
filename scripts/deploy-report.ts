@@ -4,9 +4,18 @@
 // committed, which for a merge into main is the moment it landed. A commit that is not live yet
 // counts the time since it landed, so a failed deploy keeps growing the numbers until a later one
 // passes. Run it with `bun run deploy:report [since]`, such as `bun run deploy:report "2 days ago"`.
+// Without a local deploy log, as in any clone but the deploying machine's, it reads the records
+// deploy.ts publishes to origin's refs/notes/deploys.
 
 import { $ } from "bun";
-import { type Deploy, DEPLOYS, readDeploys, REPOSITORY } from "./releases.ts";
+import {
+  type Deploy,
+  DEPLOY_NOTES,
+  DEPLOYS,
+  parseDeploys,
+  readDeploys,
+  REPOSITORY,
+} from "./releases.ts";
 
 /** A commit on main's first-parent line and when it landed, in epoch milliseconds. */
 export type Landing = { sha: string; landedAt: number };
@@ -85,10 +94,25 @@ function duration(ms: number): string {
   return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
+/** The deploys published to origin, for a clone without the deploying machine's log. */
+async function readPublishedDeploys(): Promise<Deploy[]> {
+  await $`git fetch --quiet origin +${DEPLOY_NOTES}:${DEPLOY_NOTES}`
+    .cwd(REPOSITORY)
+    .quiet()
+    .nothrow();
+  const notes = await $`git grep -h -e . ${DEPLOY_NOTES}`.cwd(REPOSITORY).quiet().nothrow();
+  return parseDeploys(notes.text()).sort((a, b) => a.startedAt - b.startedAt);
+}
+
 if (import.meta.main) {
-  const deploys = readDeploys();
+  let deploys = readDeploys();
+  let source = DEPLOYS;
   if (!deploys.length) {
-    console.log(`No deploys recorded in ${DEPLOYS} yet.`);
+    deploys = await readPublishedDeploys();
+    source = `${DEPLOY_NOTES} on origin`;
+  }
+  if (!deploys.length) {
+    console.log(`No deploys recorded in ${DEPLOYS} or ${DEPLOY_NOTES} on origin yet.`);
     process.exit(0);
   }
   // Commits that landed before the log began went live in deploys it doesn't know.
@@ -105,6 +129,6 @@ if (import.meta.main) {
       return { sha, landedAt: Date.parse(committed) };
     })
     .filter((landing) => landing.landedAt >= recordedSince);
-  console.log(`Deploys recorded since ${new Date(recordedSince).toISOString()}.\n`);
+  console.log(`Deploys recorded in ${source} since ${new Date(recordedSince).toISOString()}.\n`);
   console.log(formatReport(mergeToLive(landings, deploys, Date.now())));
 }

@@ -18,6 +18,9 @@ export function servedRoot(): string {
 /** The deploy log: one JSON line per deploy that ran its checks, oldest first. */
 export const DEPLOYS = join(RELEASES, "deploys.jsonl");
 
+/** The git notes ref deploy.ts publishes each record to: one JSON line per deploy of the commit. */
+export const DEPLOY_NOTES = "refs/notes/deploys";
+
 /** One run of deploy.ts's checks on a commit; times are epoch milliseconds. */
 export type Deploy = {
   sha: string;
@@ -30,9 +33,14 @@ export type Deploy = {
 
 export function readDeploys(): Deploy[] {
   if (!existsSync(DEPLOYS)) return [];
-  return readFileSync(DEPLOYS, "utf8")
+  return parseDeploys(readFileSync(DEPLOYS, "utf8"));
+}
+
+/** Parses JSON lines of deploys, skipping the blank lines git notes puts between appended notes. */
+export function parseDeploys(text: string): Deploy[] {
+  return text
     .split("\n")
-    .filter(Boolean)
+    .filter((line) => line.trim())
     .map((line) => JSON.parse(line) as Deploy);
 }
 
