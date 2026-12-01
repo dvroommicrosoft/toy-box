@@ -89,17 +89,14 @@ export async function* streamSession(
           throw new Error(`Session subscription closed before any event: ${sessionId}`);
       } catch (error) {
         if (signal.aborted) return;
+        // A subscription that fails before any event can't be resumed, so it fails the
+        // detail. The detail keeps the state it reached, and its pane shows why it stopped.
         if (!received) throw error;
         // Resubscribe from the last revision received.
         console.error("Session subscription failed:", error);
         unseen = true;
       }
     }
-  } catch (error) {
-    // Only the opening subscription fails the detail, so a missing session surfaces as an
-    // error. Later, the detail keeps its state until its next restart brings it current.
-    if (!opened) throw error;
-    if (!signal.aborted) console.error("Session subscription failed:", error);
   } finally {
     stopQueries();
     stopMutations();

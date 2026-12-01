@@ -166,12 +166,14 @@ with `after` through the shared `readEventStream`, which Channels also uses. Whe
 brings the detail current and closes.
 
 A subscription that fails after receiving events, such as when its replay backlog overflows the
-transport, resubscribes from the last revision it received. Only the opening subscription fails the
-detail, and a session the server reports `deleted` fails it as not found. A later failure ends the
-subscription quietly with its state kept, and the next activity hint or refresh resumes it. A
-rejected send counts as never taken: `useSession` restores the session's pre-send state and rejects,
-so the composer puts the message back, and the detail then resubscribes from that state. Once the
-send is accepted the server owns the turn, and failures while subscribed take the rules above.
+transport, resubscribes from the last revision it received. A subscription that fails before any
+event fails the detail, and a session the server reports `deleted` fails it as not found. A failure
+after the detail opened keeps the state it reached: the session pane shows the error above the
+composer with a Reconnect, and the next activity hint or refresh also resumes it. A rejected send
+counts as never taken: `useSession` restores the session's pre-send state and rejects, so the
+composer puts the message back and shows why, and the detail then resubscribes from that state.
+Once the send is accepted the server owns the turn, and failures while subscribed take the rules
+above.
 
 Ordinary Sessions remain unbranded coordinators. Their Channel tools can create Channels with an
 intrinsic lead, create channel-specific members, discover available model configurations, read
@@ -242,8 +244,10 @@ Sessions and Channels share one composer shell in `shared/composers/`. A `Compos
 its `onSend`, or another destination the host picks, and then cleared. Hosts edit it only
 through its verbs: `setValue` replaces the text, `append` puts messages back after the text and
 images, and `submit` sends. A send whose promise rejects appends its message back, unless another
-draft has been started since. It refuses to send while composing, while images are still being
-read, or when empty, and it autofocuses on desktop. `<Composer draft>` edits that draft: it owns
+draft has been started since, and the composer shows its reason as `error` until the next send.
+`track` reports a delivery made outside the draft the same way, such as a Channel's one-tap answer.
+It refuses to send while composing, while images are still being read, or when empty, and it
+autofocuses on desktop. `<Composer draft>` edits that draft: it owns
 image paste and drop, and the Enter, Shift+Enter, and empty-draft Backspace conventions after an
 open menu's keys and the host's own; each handler in that chain defers by `defaultPrevented`.
 Hosts configure it in its own terms through explicit props, since its layout is fixed: a `label`

@@ -43,6 +43,8 @@ export type ChannelComposerHandle = {
   replyToRequest: (sequence: number) => void;
   /** Begins a mention, so its menu can address or add an agent. */
   mention: () => void;
+  /** Answers a request without touching the draft; a failure shows in the composer. */
+  answer: (sequence: number, content: string) => void;
 };
 
 export function ChannelComposer({
@@ -86,6 +88,8 @@ export function ChannelComposer({
     },
     disabled: !state,
   });
+  const answer = (sequence: number, content: string) =>
+    void draft.track(onSubmit({ content, answersRequestSequence: sequence }));
   const createMember = useMutation(channelMutations.createMember());
   // Delivery resolves the same audience, so this is exactly who the message will wake.
   const audience = resolveChannelAudience({
@@ -111,6 +115,7 @@ export function ChannelComposer({
       draft.setValue(value === "" || /\s$/.test(value) ? `${value}@` : `${value} @`);
       draft.focus();
     },
+    answer,
   }));
 
   const checklist = useChannelTaskItems({
@@ -185,12 +190,7 @@ export function ChannelComposer({
               key={request.sequence}
               request={request}
               onShow={() => onShowMessage(request.sequence)}
-              onAnswer={(content) =>
-                void onSubmit({
-                  content,
-                  answersRequestSequence: request.sequence,
-                }).catch(console.error)
-              }
+              onAnswer={(content) => answer(request.sequence, content)}
             />
           ))}
         </>
