@@ -6,6 +6,7 @@ import {
 } from "@providers/model";
 import { getSettings } from "@workspace/server/state/settings";
 import { broadcast } from "@workspace/server/events";
+import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
 import { sharedMap } from "@/shared/server/processState";
 import type { SessionProvider } from "./provider";
 import * as cli from "./cli";
@@ -80,6 +81,7 @@ function discover(provider: SessionProvider): Promise<Discovery> {
   const discovery = (async (): Promise<Discovery> => {
     const signedIn = await provider.isSignedIn();
     const models = signedIn ? await provider.listModels() : [];
+    resolveProblems(providerProblemId(provider));
     return {
       status: signedIn ? "ready" : "signedOut",
       models: models.map((model) => ({ ...model, providerName: provider.name })),
@@ -88,6 +90,7 @@ function discover(provider: SessionProvider): Promise<Discovery> {
     .catch((error): Discovery => {
       console.error(`Unable to discover ${provider.name}:`, error);
       const message = error instanceof Error ? error.message : String(error);
+      reportProblem(providerProblemId(provider), { source: provider.name, message });
       return { status: "failed", error: message, models: [] };
     })
     // Catalog reads don't wait, so this is their hint. They only read the cache, so it can't loop.
@@ -116,6 +119,10 @@ export async function readSession(providerId: string, nativeId: string) {
   return session && { ...session, providerId };
 }
 
+function providerProblemId(provider: SessionProvider): string {
+  return `provider:${provider.id}`;
+}
+
 export async function stopProviders(): Promise<void> {
   discoveryByProvider.clear();
   await Promise.allSettled(sessionProviders.map((provider) => provider.stop()));
@@ -124,6 +131,7 @@ export async function stopProviders(): Promise<void> {
 /** Installed providers the owner hasn't disabled. */
 async function enabledProviders(): Promise<SessionProvider[]> {
   const { disabledProviders } = await getSettings();
+  for (const id of disabledProviders) resolveProblems(`provider:${id}`);
   return sessionProviders.filter(
     (provider) => cli.isInstalled(provider.id) && !disabledProviders.includes(provider.id),
   );
@@ -138,7 +146,16 @@ async function collectAvailable<T>(
   for (const [index, result] of results.entries()) {
     if (result.status === "fulfilled") {
       values.push(...result.value);
-    } else console.error(`Unable to discover ${providers[index]!.name}:`, result.reason);
+      resolveProblems(providerProblemId(providers[index]!));
+    } else {
+      const provider = providers[index]!;
+      console.error(`Unable to discover ${provider.name}:`, result.reason);
+      const reason = result.reason;
+      reportProblem(providerProblemId(provider), {
+        source: provider.name,
+        message: reason instanceof Error ? reason.message : String(reason),
+      });
+    }
   }
   return values;
 }

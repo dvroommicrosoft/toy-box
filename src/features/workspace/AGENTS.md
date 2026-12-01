@@ -23,9 +23,18 @@ and surface; those reusable capabilities never import a feature.
 
 `WorkspaceState` is the aggregate read model delivered during SSR and refreshed after reconnects.
 It holds only the facts Workspace owns: settings, including the `hyperSessionId` that names the
-Hyper session, drafts, environment capabilities, and the installed release. Every other feature's
+Hyper session, drafts, environment capabilities, the installed release, and problems. Every other feature's
 shared state, including Sessions' activity, Workers' active workers, and Apps' installed
 definitions, lives in that feature's own Query cache.
+
+Problems are server-wide failures the user can act on, such as a provider whose discovery failed or
+a push server that did not start. They are process-local like drafts (a restart starts clean and the
+failing component reports again). Features call `reportProblem(id, { source, message })` and
+`resolveProblems(idOrPrefix)` from `server/state/problems.ts`; each real change broadcasts
+`problem.reported` or `problem.resolved`, and re-reporting the same id and message is silent.
+The sidebar footer shows a count and the full messages while any exist. A failure tied to one
+session or channel belongs on that entity's own error state instead. The router's default error
+component shows the underlying error message with a Retry.
 Sessions, Channels, Automations, Inbox, Apps, Providers, and Workers have independent Query
 catalogs, each preloaded for the first render by its own cache. The session catalog supplies durable ownership for generic session
 classification; feature catalogs supply the records needed by their own surfaces.

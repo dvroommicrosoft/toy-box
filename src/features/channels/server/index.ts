@@ -585,9 +585,25 @@ export async function endWakeCommand(
 }
 
 function wakeQuietly(agentId: string, systemMessage: SessionSystemMessage): Promise<void> {
-  return wakeChannelAgent(agentId, systemMessage).catch((error) => {
+  return wakeChannelAgent(agentId, systemMessage).catch(async (error) => {
     console.error(`Failed to wake Channel agent ${agentId}:`, error);
+    await showWakeFailure(agentId, error);
   });
+}
+
+/** Shows a failed wake as the agent's error status, so the channel says why nothing happens. */
+async function showWakeFailure(agentId: string, error: unknown): Promise<void> {
+  try {
+    const message = (error instanceof Error ? error.message : String(error)).trim();
+    const text = (message || "Failed to wake").replace(/\s+/g, " ").slice(0, 100);
+    const change = await new ChannelDatabase(await getStateDatabase()).setAgentStatus(agentId, {
+      state: "error",
+      text,
+    });
+    if (change) publishChannelChange(change);
+  } catch (statusError) {
+    console.error(`Failed to record Channel agent ${agentId}'s wake failure:`, statusError);
+  }
 }
 
 async function assertMedia(path: string): Promise<void> {

@@ -87,3 +87,24 @@ describe("workspace state reducer", () => {
     expect(state.settings.hyperSessionId).toBe(sessionId);
   });
 });
+
+describe("workspace problems", () => {
+  const problem = { id: "provider:x", source: "X", message: "missing" };
+
+  test("a reported problem is added once, replaced by id, and resolved by id", () => {
+    const initial = createEmptyWorkspaceState();
+    const reported = reduceWorkspaceState(initial, { type: "problem.reported", problem });
+    expect(reported.problems).toEqual([problem]);
+    expect(
+      reduceWorkspaceState(reported, { type: "problem.reported", problem: { ...problem } }),
+    ).toBe(reported);
+    const changed = { ...problem, message: "still missing" };
+    expect(
+      reduceWorkspaceState(reported, { type: "problem.reported", problem: changed }).problems,
+    ).toEqual([changed]);
+    expect(reduceWorkspaceState(reported, { type: "problem.resolved", id: "nope" })).toBe(reported);
+    expect(
+      reduceWorkspaceState(reported, { type: "problem.resolved", id: problem.id }).problems,
+    ).toEqual([]);
+  });
+});

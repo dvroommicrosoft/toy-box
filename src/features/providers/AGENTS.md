@@ -50,7 +50,8 @@ the workspace consumes the same provider-owned catalog and configuration.
   Discovery checks sign-in before reading models and shares one process-wide promise per provider
   until shutdown or a successful CLI update check. Every discovery broadcasts `providers.changed`
   once when it settles. A failed one reports `failed` with its native error, without models, until
-  that update check or shutdown rediscovers it. Catalog reads only peek at discovery, so the hint
+  that update check or shutdown rediscovers it, and also reports a workspace problem `provider:<id>`
+  that a successful discovery or disabling the provider resolves. Catalog reads only peek at discovery, so the hint
   never loops clients. A signed-out provider contributes no models but keeps its sessions.
   Disabled providers are never started to check. Updates evict only that
   provider's discovery and wait for rediscovery, so its broadcast is the one hint that refreshes

@@ -9,6 +9,7 @@ import { broadcast } from "@workspace/server/events";
 import { getInstalledVersion } from "../installation";
 import { getEnvironment } from "./environment";
 import { deleteSavedDraft, getSavedDrafts, saveDraft } from "./drafts";
+import { getProblems } from "./problems";
 import { getSettings, saveSettings } from "./settings";
 
 /** Assemble the current projection of the shared facts workspace owns. */
@@ -17,6 +18,7 @@ export async function getWorkspaceState(): Promise<WorkspaceState> {
     settings: await getSettings(),
     drafts: getSavedDrafts(),
     environment: getEnvironment(),
+    problems: getProblems(),
     installedVersion: await getInstalledVersion(),
   };
 }
