@@ -157,7 +157,7 @@ await withLock(async () => {
   if (smoke.length) {
     const reason = `smoke failed: ${smoke.join("; ")}`;
     point(previous);
-    const restored = await restartAndSmoke(REPOSITORY, "", []);
+    const restored = await restartAndSmoke(previous ?? REPOSITORY, "", []);
     record("failed", reason);
     reportFailure(
       `Rolled back ${sha}: ${reason}. ${
