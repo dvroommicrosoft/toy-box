@@ -59,7 +59,7 @@ export function useChannel(
   const isVisible = visible && pageIsVisible;
   const options = channelQueries.detail(channelId);
   const [visit, setVisit] = useState<ChannelVisit>({ status: "away" });
-  const { data: state } = useQuery({
+  const { data: state, failureReason } = useQuery({
     ...options,
     enabled: hydrated && isVisible,
     subscribed: hydrated && isVisible,
@@ -110,5 +110,7 @@ export function useChannel(
   if (state === null) throw new Error("This channel has been deleted.");
   /** Where unread messages began on arrival; null means read, undefined awaits arrival. */
   const unreadAfter = visit.status === "reading" ? visit.unreadAfter : undefined;
-  return { state, presence, unreadAfter, loadPrevious, postMessage };
+  /** Why the connection is down while Query reconnects; before any arrival, its latest failure. */
+  const connectionError = state ? state.connectionError : failureReason?.message;
+  return { state, presence, unreadAfter, connectionError, loadPrevious, postMessage };
 }

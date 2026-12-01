@@ -15,5 +15,5 @@ export async function* streamChannel(
     yield event;
     if (event.type === "deleted") return;
   }
-  throw new Error("The Channel connection ended before deletion.");
+  throw new Error("The Channel connection closed.");
 }

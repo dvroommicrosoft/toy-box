@@ -362,7 +362,9 @@ PATH, fails its turn the same way, and so does a lead's or member's first start.
 without a provider session, so its next wake starts it with its first message instead of
 delivering one. Repeated failures with the same error leave the status unchanged
 and append nothing more. A failed wake never advances the agent's read position, so retrying it,
-which wakes it as a user message would, delivers every message that arrived meanwhile.
+which wakes it as a user message would, delivers every message that arrived meanwhile. A push
+server's event isn't stored, so a lead that can't receive one fails its turn with an error that
+names the server whose event was lost.
 
 ## Server
 
@@ -521,8 +523,10 @@ A visible pane subscribes to a `ChannelState` through one streamed Query: the fi
 supplies the snapshot, and later connections resume the cached revision. TanStack Query owns the
 cached view, stream request, cancellation, and retries through `streamedQuery` with append
 semantics. `stream.ts` adapts the public SSE endpoint into an async generator; each attempt reads
-the latest cached revision, and unexpected EOF retries. Workspace deletion retires the detail query
-and removes closed panes.
+the latest cached revision, and unexpected EOF retries. A failed attempt records its error as the
+cached view's `connectionError` until the next arrival, so the pane shows that it is reconnecting
+rather than silently showing stale content; the server logs the cause and sends no detail.
+Workspace deletion retires the detail query and removes closed panes.
 
 `reduceChannelState` applies the complete public protocol: messages derive metadata and attention,
 quiet events replace tasks, model, and read state, and `resumed` leaves the state unchanged. The

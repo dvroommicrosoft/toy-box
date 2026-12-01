@@ -681,6 +681,48 @@ test("native tools answer with their text and terminate after native completion"
   await connection.abort();
 });
 
+test("a failed terminal interrupt ends the turn with its message", async () => {
+  const terminal = { name: "finish_test", isTerminal: true, handler: async () => "Accepted" };
+  const { rpc, notify, callTool, events } = setup([terminal]);
+  const request = rpc.request.bind(rpc);
+  spyOn(rpc, "request").mockImplementation(((method: string, params: never) =>
+    method === "turn/interrupt"
+      ? Promise.reject(new Error("Interrupt refused"))
+      : request(method as never, params)) as typeof rpc.request);
+  const errors = spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  notify("turn/started", { turn });
+  await callTool("valid", "finish_test", {});
+  notify("item/completed", {
+    turnId: turn.id,
+    item: {
+      type: "dynamicToolCall",
+      id: "valid-call",
+      namespace: "toy_box",
+      tool: "finish_test",
+      arguments: {},
+      status: "completed",
+      contentItems: [{ type: "inputText", text: "Accepted" }],
+      success: true,
+      durationMs: null,
+    },
+  });
+  await Bun.sleep(0);
+  expect(events).toContainEqual({ type: "end", reason: "error", error: "Interrupt refused" });
+});
+
+test("a closed app-server ends the session with the transport's error", async () => {
+  const { connection, rpc, events } = setup();
+  await rpc.close(new Error("Codex app-server exited with code 1."));
+  expect(events.at(-1)).toEqual({
+    type: "end",
+    reason: "error",
+    error: "Codex app-server exited with code 1.",
+  });
+  // Its native thread went with the app-server, so there is nothing left to unsubscribe.
+  await expect(connection.disconnect()).rejects.toThrow();
+});
+
 test("direct subagents call Toy Box tools in their own turns, and other threads are declined", async () => {
   const finish = { name: "finish_test", isTerminal: true, handler: async () => "Accepted" };
   const { notify, notifyThread, callTool, written } = setup([finish]);

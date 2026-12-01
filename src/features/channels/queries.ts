@@ -12,9 +12,11 @@ import { EventStreamError } from "@/shared/sse";
 import { reduceChannelList } from "./model/catalog";
 import { streamChannel } from "./stream";
 
-/** Browser arrival is distinct from cached content and from later live updates. */
+/** Browser arrival is distinct from cached content and from later live updates. A connection
+ *  error marks the cached view stale while Query reconnects, until the next arrival. */
 export type ChannelQueryData = ChannelState & {
   arrival: { id: number; unreadAfter: number | null };
+  connectionError?: string;
 };
 
 export const channelQueries = {
@@ -29,12 +31,26 @@ export const channelQueries = {
       queryFn: streamedQuery<ChannelSubscriptionEvent, ChannelQueryData | null>({
         initialValue: null,
         refetchMode: "append",
-        streamFn: ({ client, queryKey, signal }) =>
-          streamChannel(
-            channelId,
-            signal,
-            client.getQueryData<ChannelQueryData | null>(queryKey)?.revision,
-          ),
+        streamFn: async function* ({ client, queryKey, signal }) {
+          try {
+            yield* streamChannel(
+              channelId,
+              signal,
+              client.getQueryData<ChannelQueryData | null>(queryKey)?.revision,
+            );
+          } catch (error) {
+            if (!signal.aborted)
+              client.setQueryData<ChannelQueryData | null>(
+                queryKey,
+                (data) =>
+                  data && {
+                    ...data,
+                    connectionError: error instanceof Error ? error.message : String(error),
+                  },
+              );
+            throw error;
+          }
+        },
         reducer: (previous, event) => {
           if (event.type === "deleted") return null;
           const state = reduceChannelState(previous!, event);
@@ -47,6 +63,7 @@ export const channelQueries = {
                   unreadAfter: channelUnreadAfter(state.channel),
                 }
               : previous!.arrival,
+            connectionError: arrived ? undefined : previous!.connectionError,
           };
         },
       }),

@@ -712,10 +712,14 @@ async function wakeChannelAgent(
       },
     );
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // A retry rereads Channel messages from the agent's cursor, but a push event isn't stored.
     await recordWakeFailure(
       database,
       agentId,
-      error instanceof Error ? error.message : String(error),
+      systemMessage.type === "channel_push_event"
+        ? `${message} Its ${systemMessage.source} event was not delivered.`
+        : message,
     );
     throw error;
   }

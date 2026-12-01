@@ -64,6 +64,7 @@ const {
   requireChannelAgent,
   resolveChannelRequestForUser,
   retryChannelAgent,
+  wakeChannelLeadWithPushEvent,
   runChannelRoutine,
   setChannelAgentStatus,
   setChannelMessageReaction,
@@ -1388,6 +1389,34 @@ test("a wake that can't start an agent fails its turn once, and a retry wakes it
   setSessionActivity(channel.id, "running");
   await cleared.promise;
   expect((await channels.getAgent(channel.id))?.status).toBeUndefined();
+});
+
+test("a push event the lead can't receive fails its turn naming the lost event", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Pushed", ...CHANNEL_DEFAULTS });
+  await setSessionProvider(channel.id, { id: "copilot" });
+  runtime.deliverSessionMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  const failed = Promise.withResolvers<void>();
+  onTestFinished(
+    subscribeChannelEvents(channel.id, (event) => {
+      if (event.type === "message") failed.resolve();
+    }),
+  );
+
+  wakeChannelLeadWithPushEvent(channel.id, { source: "guild", content: "Work", meta: {} });
+  await failed.promise;
+
+  const [failure] = (await channels.listMessagesAfter(channel.id)).filter(
+    ({ content }) => typeof content !== "string" && content.type === "agent_turn_failed",
+  );
+  expect(failure?.content).toEqual({
+    type: "agent_turn_failed",
+    actor: { type: "agent", agentId: channel.id },
+    error: "Could not find `copilot` on PATH. Its guild event was not delivered.",
+  });
+  expect((await channels.getAgent(channel.id))?.status?.state).toBe("error");
 });
 
 test("an agent whose first start failed shows why, and its next wake starts it instead", async () => {

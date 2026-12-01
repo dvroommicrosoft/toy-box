@@ -52,10 +52,10 @@ export class CodexConnection implements SessionConnection {
     this.#dispose = [
       rpc.onNotification((notification) => this.#notification(notification)),
       rpc.onRequest((request) => this.#request(request)),
-      rpc.onClose(() => {
+      rpc.onClose((error) => {
         this.#starting?.resolve();
         this.#cancelRequests();
-        this.#emit({ type: "end", reason: "error" });
+        this.#emit({ type: "end", reason: "error", error: error.message });
       }),
     ];
   }
@@ -182,7 +182,11 @@ export class CodexConnection implements SessionConnection {
 
   #fail(error: unknown): void {
     console.error("Codex session failed:", error);
-    this.#emit({ type: "end", reason: "error" });
+    this.#emit({
+      type: "end",
+      reason: "error",
+      error: error instanceof Error ? error.message : String(error),
+    });
     void this.abort().catch(console.error);
   }
 
