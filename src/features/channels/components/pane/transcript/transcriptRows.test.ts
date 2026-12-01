@@ -45,8 +45,11 @@ const members = [
   { id: "engine", name: "Engine" },
   { id: "files", name: "Files" },
 ];
-const rowsOf = (messages: ChannelMessage[], unreadAfter?: number) =>
-  transcriptRows(messages, { lead, members, unreadAfter });
+const rowsOf = (
+  messages: ChannelMessage[],
+  unreadAfter?: number,
+  pendingRequestSequences: number[] = [],
+) => transcriptRows(messages, { lead, members, pendingRequestSequences, unreadAfter });
 
 const rowIds = (rows: TranscriptRow[]) =>
   rows.map((row) => {
@@ -61,8 +64,8 @@ const rowIds = (rows: TranscriptRow[]) =>
   });
 
 /** The entries of a transcript that is one agent's run. */
-function runOf(messages: ChannelMessage[]): AgentRunEntry[] {
-  const [row] = rowsOf(messages);
+function runOf(messages: ChannelMessage[], pendingRequestSequences?: number[]): AgentRunEntry[] {
+  const [row] = rowsOf(messages, undefined, pendingRequestSequences);
   if (row?.type !== "agent") throw new Error("Expected an agent run.");
   return row.entries;
 }
@@ -215,22 +218,10 @@ describe("agent run entries", () => {
     expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false]);
   });
 
-  test("a request stays pending until a later user message resolves it", () => {
+  test("a request stays pending while it is open, whatever the user posts after it", () => {
     const asked = { ...agentPost(1, "lead"), request: true as const };
-    expect(runOf([asked])[0]!.request).toBe("pending");
-    expect(runOf([asked, userPost(3)])[0]!.request).toBe("resolved");
-  });
-
-  test("a later request pends while an earlier reply resolves only its own", () => {
-    const rows = rowsOf([
-      { ...agentPost(1, "lead"), request: true },
-      userPost(3),
-      { ...agentPost(4, "lead"), request: true },
-    ]);
-    const requests = rows.flatMap((row) =>
-      row.type === "agent" ? row.entries.map(({ request }) => request) : [],
-    );
-    expect(requests).toEqual(["resolved", "pending"]);
+    expect(runOf([asked, userPost(3)], [asked.sequence])[0]!.request).toBe("pending");
+    expect(runOf([asked, userPost(3)], [])[0]!.request).toBe("resolved");
   });
 
   test("a reply reference resolves only its request", () => {
@@ -251,7 +242,14 @@ describe("agent run entries", () => {
 
 describe("your messages view", () => {
   const yours = (messages: ChannelMessage[], unreadAfter?: number, bookmarks?: number[]) =>
-    transcriptRows(messages, { lead, members, bookmarks, unreadAfter, view: "yours" });
+    transcriptRows(messages, {
+      lead,
+      members,
+      bookmarks,
+      pendingRequestSequences: [],
+      unreadAfter,
+      view: "yours",
+    });
 
   test("shows the user's messages and agent messages for them", () => {
     const messages = [

@@ -56,8 +56,7 @@ type RowContext = {
   lead: ChannelAgent;
   members: readonly ChannelAgent[];
   bookmarks: readonly number[];
-  pendingRequestSequences?: readonly number[];
-  latestUserSequence: number;
+  pendingRequestSequences: readonly number[];
 };
 
 /**
@@ -79,23 +78,14 @@ export function transcriptRows(
     lead: ChannelAgent;
     members: readonly ChannelAgent[];
     bookmarks?: readonly number[];
-    pendingRequestSequences?: readonly number[];
+    /** The open requests; a question is pending only while its own request is open. */
+    pendingRequestSequences: readonly number[];
     /** Where unread messages began on arrival; null or undefined marks none. */
     unreadAfter?: number | null;
     view?: TranscriptView;
   },
 ): TranscriptRow[] {
-  const context: RowContext = {
-    lead,
-    members,
-    bookmarks,
-    pendingRequestSequences,
-    latestUserSequence: messages.reduce(
-      (latest, { sender, sequence }) =>
-        sender.type === "user" ? Math.max(latest, sequence) : latest,
-      0,
-    ),
-  };
+  const context: RowContext = { lead, members, bookmarks, pendingRequestSequences };
   const rows: TranscriptRow[] = [];
   let previous: ChannelMessage | undefined;
   for (const message of messages) {
@@ -190,10 +180,10 @@ function agentRunEntry(
   context: RowContext,
   previous?: AgentRunEntry,
 ): AgentRunEntry {
-  const { lead, members, pendingRequestSequences, latestUserSequence } = context;
+  const { lead, members, pendingRequestSequences } = context;
   const addressee = addresseeOf(message, context);
   const request: ChannelRequestState | undefined = message.request
-    ? (pendingRequestSequences?.includes(message.sequence) ?? message.sequence > latestUserSequence)
+    ? pendingRequestSequences.includes(message.sequence)
       ? "pending"
       : "resolved"
     : undefined;
