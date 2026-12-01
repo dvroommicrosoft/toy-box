@@ -9,6 +9,14 @@
 - Typing three backticks at the start of a line in the composer opens a code block, where Enter adds a line instead of sending, and messages now render fenced code blocks.
 - `/embed/channels` shows the Channels list on its own, for another app to frame as a sidebar or tab.
 - A channel's folder can name MCP push servers in `.toy-box/push-servers.json`: the lead is woken by their events and can use their tools.
+- A channel action can now hold the whole ask, up to 1,000 characters, including the exact command to run. Its code blocks have a Copy button, and a resolved action shrinks to its first line.
+- When a channel agent can't be started, for example because its provider CLI is missing, the channel shows the failure and marks the agent with an error status, and the composer offers a **Retry** for each failed agent. If a push server's event was what woke it, the failure names the event that was lost.
+- Server failures that used to appear only in the server log now show as a warning count in the sidebar footer; click it to read each message. They cover providers that fail to load, push servers that don't start, installed apps that can't be read, features that fail at startup, automation runs that fail or time out, and push notifications that fail three times in a row for one device. Each clears itself once the cause is fixed.
+- A page that fails to load now shows the error message with a **Retry** button.
+- Channel and session panes now say when their live connection fails, above the composer; a session pane offers **Reconnect**. A message the server refuses to send now shows why when it reappears in the composer.
+- A session interrupted by a restart that can't resume, for example because its provider CLI is missing, now ends with the reason and how many queued messages weren't sent, and is marked unread. A Codex session that fails now shows its actual error instead of "An error occurred".
+- Terminals now print why a shell couldn't start or failed, in red, instead of reconnecting silently, and file panes show when a file can't be watched for changes. Screen viewers now show when the host refuses a resize or releasing control.
+- Unsent composer drafts now survive a server restart or update.
 
 ## 📅 v0.4.10 (11/18/26)
 

@@ -10,7 +10,7 @@ Native provider activity is translated into canonical `SessionEvent`s. One pure 
 
 Automations, Inbox, Hyper, and Workers govern managed-session lifecycles while reusing that same runtime rather than defining alternate execution models. Files open as live, editable editor surfaces that can notify their owning session. Ordered state that a client reduces, such as a session transcript or a channel conversation, travels through a replayable stream per resource. Every other change is an at-most-once hint on one shared update stream per tab, including file changes, and missed hints are recovered from authoritative snapshots or query refetches. That stream is also the tab's connection: server resources a tab holds, such as file watches, attach to it and end with it.
 
-Toy Box currently assumes one trusted, coordinating server process for one owner; it does not provide an authentication boundary or horizontal coordination. Provider history, SQLite metadata, worktrees, and artifact files survive restarts; active execution, replay buffers, workspace coordination, and terminal PTYs do not. A restart drains first, so running turns finish or, past a bound, are recorded in SQLite and resumed on the next boot.
+Toy Box currently assumes one trusted, coordinating server process for one owner; it does not provide an authentication boundary or horizontal coordination. Provider history, SQLite metadata (composer drafts included), worktrees, and artifact files survive restarts; active execution, replay buffers, workspace coordination, and terminal PTYs do not. A restart drains first, so running turns finish or, past a bound, are recorded in SQLite and resumed on the next boot.
 
 ### Feature conventions
 

@@ -29,7 +29,7 @@ definitions, lives in that feature's own Query cache.
 
 Problems are server-wide failures the user can act on, such as a provider whose discovery failed,
 a push server that did not start, or an install whose push notifications keep failing. They are
-process-local like drafts (a restart starts clean and the failing component reports again).
+process-local (a restart starts clean and the failing component reports again).
 Features call `reportProblem(id, { source, message })` and `resolveProblems(idOrPrefix)` from
 `server/state/problems.ts`; each real change broadcasts `problem.reported` or `problem.resolved`,
 and re-reporting the same id and message is silent.
@@ -82,8 +82,10 @@ unread is Sessions' activity, not workspace state; see
 
 [`model/state/drafts.ts`](model/state/drafts.ts) defines saved drafts: each composer's unsent
 text, keyed by its owner (`session:<id>`, `channel:<id>`, or `inbox`). `updateDraft` sends a
-client's edit; the server stamps it, keeps it in a process-local map for a day after its last edit,
-and broadcasts it as `draft.changed`. Deleting a session or channel drops its draft. A session's draft
+client's edit; the server stamps it, keeps it for a day after its last edit, and broadcasts it as
+`draft.changed`. Reads come from a process-local map; each edit is written through to the state
+database's `drafts` table, which `server/startup.ts` restores at boot, so drafts survive a restart.
+Deleting a session or channel drops its draft. A session's draft
 marks its sidebar row and keeps it in the catalog. [`hooks/useSavedDraft.ts`](hooks/useSavedDraft.ts)
 is the composer-facing hook: it applies edits locally, debounces them out, adopts other clients'
 edits but not its own echoes, syncs a cleared draft at once, and flushes on unmount. It returns
