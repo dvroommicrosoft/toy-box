@@ -8,6 +8,11 @@ import {
 } from "./systemMessages";
 
 describe("Session system messages", () => {
+  test("a server restart tells the agent its turn was interrupted and never merges", () => {
+    const message = { type: "server_restarted" } as const;
+    expect(decodeSystemMessage(encodeSystemMessage(message))).toEqual(message);
+    expect(systemMessageLabel(message)).toBe("Server restarted");
+    expect(systemMessagePrompt(message)).toContain("interrupted");
     expect(systemMessageCoalesceKey(message)).toBeUndefined();
   });
 
