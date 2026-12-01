@@ -128,6 +128,7 @@ test("a reply committed after the durable read cannot advance the snapshot beyon
         channelId: channel.id,
         sender: { type: "user" },
         content: "The eastern path.",
+        answersRequestSequence: request.message.sequence,
       });
       return result;
     },

@@ -455,28 +455,21 @@ export class ChannelDatabase {
         const replay = await recordChannelChange(db, channel, []);
         return { ...replay, message: messageFromRow(row, []), acknowledgedRequest: false };
       }
-      const openRequests = (await readPendingRequests(db, channelId)).get(channelId) ?? [];
-      const resolvedAnswerSequence =
-        message.sender.type !== "user"
-          ? undefined
-          : answersRequestSequence !== undefined
-            ? answersRequestSequence
-            : openRequests.length === 1
-              ? openRequests[0]!.sequence
-              : null;
+      // Only an explicit reply answers a request; a free-typed post leaves every request open.
+      const acknowledgedRequest = answersRequestSequence != null;
       if (
-        resolvedAnswerSequence !== undefined &&
-        resolvedAnswerSequence !== null &&
-        !openRequests.some(({ sequence }) => sequence === resolvedAnswerSequence)
+        acknowledgedRequest &&
+        !(await readPendingRequests(db, channelId))
+          .get(channelId)
+          ?.some(({ sequence }) => sequence === answersRequestSequence)
       ) {
         throw new RefusalError("The request is no longer open.");
       }
-      const acknowledgedRequest = resolvedAnswerSequence != null;
       const change = await appendMessage(db, channelId, (position) => ({
         ...message,
         ...position,
         ...(message.sender.type === "user"
-          ? { answersRequestSequence: resolvedAnswerSequence ?? null }
+          ? { answersRequestSequence: answersRequestSequence ?? null }
           : {}),
         ...(request ? { request: true as const } : {}),
         ...(replies ? { replies } : {}),

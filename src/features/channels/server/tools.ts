@@ -185,7 +185,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .boolean()
       .optional()
       .describe(
-        "Flags this message as needing the user's decision, context, or action until the user answers or you resolve this request.",
+        "Flags this message as needing the user's decision, context, or action until the user replies to or resolves this request, or you resolve it. A free-typed user post leaves it open.",
       ),
     action: channelActionSchema
       .optional()

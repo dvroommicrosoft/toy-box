@@ -88,7 +88,18 @@ describe("channel attention", () => {
       });
       return events[0]!.message as ChannelConversationMessage;
     };
-    return { channels, channel, post, complete, ask };
+    /** Posts the user's reply to one request, as a one-click reply or Reply action does. */
+    const answer = (content: string, answersRequestSequence: number) =>
+      channels.appendMessage({
+        id: crypto.randomUUID(),
+        channelId: channel.id,
+        sender: { type: "user" },
+        content,
+        answersRequestSequence,
+      });
+    const openSequences = async () =>
+      (await channels.listOpenRequests(channel.id)).map(({ sequence }) => sequence);
+    return { channels, channel, post, complete, ask, answer, openSequences };
   }
 
   test("editing a complete list never repeats completion; reopening a task does", async () => {
@@ -136,7 +147,7 @@ describe("channel attention", () => {
   });
 
   test("an action makes a lead message a request until the user replies", async () => {
-    const { channels, channel, post } = await setup();
+    const { channels, channel, answer } = await setup();
     const { message } = await channels.appendMessage({
       id: crypto.randomUUID(),
       channelId: channel.id,
@@ -151,7 +162,7 @@ describe("channel attention", () => {
       { sequence: message.sequence, action: "Approve the release?" },
     ]);
     expect((await channels.listChannels()).channels[0]?.requestSequence).toBe(message.sequence);
-    expect((await post("Yes.", { type: "user" })).channel.requestSequence).toBeNull();
+    expect((await answer("Yes.", message.sequence)).channel.requestSequence).toBeNull();
   });
 
   test("the user resolves any open request without replying, once", async () => {
@@ -215,7 +226,7 @@ describe("channel attention", () => {
   });
 
   test("reads and replies persist attention cursors with their receipts", async () => {
-    const { channels, channel, post, complete, ask } = await setup();
+    const { channels, channel, complete, ask, answer } = await setup();
     const done = await complete();
     const question = await ask("What should we do next?");
     const through = question.sequence;
@@ -223,7 +234,7 @@ describe("channel attention", () => {
       channel: { completedSequence: done.sequence, requestSequence: question.sequence },
       events: [{ type: "read", seenThrough: through }],
     });
-    const reply = await post("Build the next batch.", { type: "user" });
+    const reply = await answer("Build the next batch.", question.sequence);
     expect(reply).toMatchObject({
       acknowledgedRequest: true,
       channel: { requestSequence: null },
@@ -237,49 +248,41 @@ describe("channel attention", () => {
     ).toEqual([done]);
   });
 
-  test("multiple requests remain open independently, and plain replies answer only one when unique", async () => {
-    const { channels, channel, post, ask } = await setup();
+  test("a free-typed post answers no request, even the only open one", async () => {
+    const { post, ask, openSequences } = await setup();
+    const question = await ask("Choose a color.", ["Blue", "Green"]);
+
+    const note = await post("Also, the logo is late.", { type: "user" });
+    expect(note).toMatchObject({
+      acknowledgedRequest: false,
+      message: { answersRequestSequence: null },
+      channel: { requestSequence: question.sequence, request: question },
+    });
+    expect(await openSequences()).toEqual([question.sequence]);
+  });
+
+  test("multiple requests stay open until each is answered by its own reply", async () => {
+    const { post, ask, answer, openSequences } = await setup();
     const first = await ask("Choose a color.");
     const second = await ask("Choose a shape.");
 
-    const unlinked = await post("A note for both.", { type: "user" });
-    if (unlinked.message.sender.type !== "user") throw new Error("Expected a user message.");
-    expect(
-      "answersRequestSequence" in unlinked.message
-        ? unlinked.message.answersRequestSequence
-        : undefined,
-    ).toBeNull();
-    expect(
-      (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
-    ).toEqual([first.sequence, second.sequence]);
+    await post("A note for both.", { type: "user" });
+    expect(await openSequences()).toEqual([first.sequence, second.sequence]);
 
-    const answeredSecond = await channels.appendMessage({
-      id: crypto.randomUUID(),
-      channelId: channel.id,
-      sender: { type: "user" },
-      content: "Circle.",
-      answersRequestSequence: second.sequence,
+    const answeredSecond = await answer("Circle.", second.sequence);
+    expect(answeredSecond).toMatchObject({
+      acknowledgedRequest: true,
+      message: { answersRequestSequence: second.sequence },
+      channel: { requestSequence: first.sequence },
     });
-    if (answeredSecond.message.sender.type !== "user") throw new Error("Expected a user message.");
-    expect(
-      "answersRequestSequence" in answeredSecond.message
-        ? answeredSecond.message.answersRequestSequence
-        : undefined,
-    ).toBe(second.sequence);
-    expect(answeredSecond.channel.requestSequence).toBe(first.sequence);
-    expect(
-      (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
-    ).toEqual([first.sequence]);
+    expect(await openSequences()).toEqual([first.sequence]);
 
-    const answeredFirst = await post("Blue.", { type: "user" });
-    if (answeredFirst.message.sender.type !== "user") throw new Error("Expected a user message.");
-    expect(
-      "answersRequestSequence" in answeredFirst.message
-        ? answeredFirst.message.answersRequestSequence
-        : undefined,
-    ).toBe(first.sequence);
-    expect(answeredFirst.channel.requestSequence).toBeNull();
-    expect((await channels.getSnapshot(channel.id, 100))?.requests).toEqual([]);
+    await post("Still thinking about the color.", { type: "user" });
+    expect(await openSequences()).toEqual([first.sequence]);
+
+    expect((await answer("Blue.", first.sequence)).channel.requestSequence).toBeNull();
+    expect(await openSequences()).toEqual([]);
+    await expect(answer("Red.", first.sequence)).rejects.toThrow("The request is no longer open.");
   });
 
   test("agents can resolve only their own open requests and record the reason in history", async () => {
@@ -334,7 +337,7 @@ describe("channel attention", () => {
   });
 
   test("the catalog carries a pending request, without reactions, until the user replies", async () => {
-    const { channels, channel, post, ask } = await setup();
+    const { channels, channel, post, ask, answer } = await setup();
     const question = await ask("Which color?");
     await channels.setMessageReaction({
       channelId: channel.id,
@@ -346,7 +349,8 @@ describe("channel attention", () => {
     expect((await channels.markUserSeen(channel.id, question.sequence))?.channel.request).toEqual(
       question,
     );
-    expect((await post("Green.", { type: "user" })).channel.request).toBeNull();
+    expect((await post("Green, maybe.", { type: "user" })).channel.request).toEqual(question);
+    expect((await answer("Green.", question.sequence)).channel.request).toBeNull();
   });
 
   test("only the lead can request input", async () => {

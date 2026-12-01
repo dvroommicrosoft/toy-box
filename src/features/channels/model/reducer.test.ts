@@ -244,7 +244,7 @@ test("requests survive paging and reading, receive reactions, and close when ans
   expect(resolved.channel.requestSequence).toBeNull();
 });
 
-test("an explicitly unlinked post leaves multiple requests open, while legacy posts retain old behavior", () => {
+test("a free-typed post leaves every request open, even the only one, while legacy posts retain old behavior", () => {
   const first = {
     ...message(1),
     sender: { type: "agent" as const, agentId: "channel" },
@@ -271,10 +271,18 @@ test("an explicitly unlinked post leaves multiple requests open, while legacy po
   expect(answered.requests).toEqual([second]);
   expect(answered.channel.requestSequence).toBe(second.sequence);
 
-  const legacy = reduceChannelState(answered, {
+  const aside = reduceChannelState(answered, {
     type: "message",
     revision: 104,
-    message: message(104),
+    message: { ...message(104), answersRequestSequence: null },
+  });
+  expect(aside.requests).toEqual([second]);
+  expect(aside.channel.requestSequence).toBe(second.sequence);
+
+  const legacy = reduceChannelState(aside, {
+    type: "message",
+    revision: 105,
+    message: message(105),
   });
   expect(legacy.requests).toEqual([]);
   expect(legacy.channel.requestSequence).toBeNull();

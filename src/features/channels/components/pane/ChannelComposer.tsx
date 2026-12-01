@@ -92,7 +92,7 @@ export function ChannelComposer({
     sender: { type: "user" },
     lead,
     members,
-    acknowledgedRequest: answeringRequestSequence !== undefined || requests.length === 1,
+    acknowledgedRequest: answeringRequestSequence !== undefined,
   });
 
   useImperativeHandle(handleRef, () => ({

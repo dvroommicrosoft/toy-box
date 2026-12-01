@@ -165,8 +165,21 @@ test("attention uses normal messages and upserts, and a user reply also wakes th
   expect(deliver).not.toHaveBeenCalled();
   expect((await channels.getAgent(channel.id))?.status?.state).toBe("working");
   await finishChannelAgentTurn(channel.id, { waitingFor: "Your color choice" });
+  // A free-typed post answers no request, so a mention wakes only the agents it names.
   await postChannelMessage(
-    { id: "decision", channelId: channel.id, content: "@builder use blue." },
+    { id: "aside", channelId: channel.id, content: "@builder start on the frame." },
+    { type: "user" },
+  );
+  expect(deliver.mock.calls.map(([id]) => id)).toEqual([member.id]);
+  expect((await channels.getChannel(channel.id))?.requestSequence).toBe(request.sequence);
+  deliver.mockClear();
+  await postChannelMessage(
+    {
+      id: "decision",
+      channelId: channel.id,
+      content: "@builder use blue.",
+      answersRequestSequence: request.sequence,
+    },
     { type: "user" },
   );
   expect(deliver.mock.calls.map(([id]) => id).sort()).toEqual([channel.id, member.id].sort());

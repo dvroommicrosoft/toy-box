@@ -188,8 +188,8 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 - Let only the lead flag a request: `request: true` or an `action` on its `send_channel_message`
   commits the message and updates `requestSequence` in one transaction. Each request is identified
   by its message sequence. The database rejects an action on a message that isn't a request.
-- A one-click reply or Reply action names the request it answers. A free-typed user post answers the
-  sole open request, but with multiple open requests it answers none. The message's
+- A one-click reply or Reply action names the request it answers. A free-typed user post answers
+  no request, so every open request stays open, however many there are. The message's
   `answersRequestSequence` records that relationship. An agent can resolve only its own request
   with `resolve_question`, optionally recording a reason, and the user can resolve any open request
   with its Resolve button; the compact `request_resolved` system message is the history record. The

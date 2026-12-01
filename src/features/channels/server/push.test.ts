@@ -111,6 +111,7 @@ test("workspace changes update badges from the catalog, and replacing or stoppin
     id: crypto.randomUUID(),
     sender: { type: "user" },
     content: "The blue door.",
+    answersRequestSequence: first.message.sequence,
   });
   broadcast({ type: "channel.upserted", channel: catalogEntry(replied.channel) });
   await service.load();
