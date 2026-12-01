@@ -81,8 +81,7 @@ function ChannelContent({
         bookmark: (sequence, bookmarked) => bookmark({ channelId, sequence, bookmarked }),
         reply: (agent) => composerRef.current?.reply(agent),
         replyToRequest: (sequence) => composerRef.current?.replyToRequest(sequence),
-        answer: (sequence, content) =>
-          void send({ content, answersRequestSequence: sequence }).catch(console.error),
+        answer: (sequence, content) => composerRef.current?.answer(sequence, content),
         resolve: (sequence) => resolveRequest({ channelId, requestId: sequence }),
         mention: () => composerRef.current?.mention(),
         openArtifactLink: (href) => {

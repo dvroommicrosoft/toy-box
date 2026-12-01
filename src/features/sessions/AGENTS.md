@@ -242,8 +242,10 @@ Sessions and Channels share one composer shell in `shared/composers/`. A `Compos
 its `onSend`, or another destination the host picks, and then cleared. Hosts edit it only
 through its verbs: `setValue` replaces the text, `append` puts messages back after the text and
 images, and `submit` sends. A send whose promise rejects appends its message back, unless another
-draft has been started since. It refuses to send while composing, while images are still being
-read, or when empty, and it autofocuses on desktop. `<Composer draft>` edits that draft: it owns
+draft has been started since, and the composer shows its reason as `error` until the next send.
+`track` reports a delivery made outside the draft the same way, such as a Channel's one-tap answer.
+It refuses to send while composing, while images are still being read, or when empty, and it
+autofocuses on desktop. `<Composer draft>` edits that draft: it owns
 image paste and drop, and the Enter, Shift+Enter, and empty-draft Backspace conventions after an
 open menu's keys and the host's own; each handler in that chain defers by `defaultPrevented`.
 Hosts configure it in its own terms through explicit props, since its layout is fixed: a `label`

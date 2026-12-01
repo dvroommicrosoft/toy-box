@@ -132,15 +132,14 @@ export function useSession(
     ...sessionMutations.deliverMessage(sessionId),
     // Query runs this before the delivery settles, so the session's subscription
     // resumes on the rolled-back state.
-    onError: (error, { message }) => {
+    onError: (_error, { message }) => {
       const turn = unsentTurn.current;
       if (turn?.clientId !== message.clientId) {
         applyEvent({ type: "message_cancelled", clientId: message.clientId });
         return;
       }
       // The server never took the turn. Drop its optimistic message and hand
-      // it back to the sender.
-      console.error("Send error:", error);
+      // it back to the sender, whose composer shows why.
       update((current) => joinPreviousMessages(current, turn.state));
       if (turn.isDraft) {
         void repairFailedDraft(queryClient, sessionId);
