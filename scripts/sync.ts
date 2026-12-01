@@ -2,9 +2,9 @@
 // local commits on main, fast-forwards main to what others pushed, and deploys origin/main.
 // The git hooks run it after each commit or merge on main, and the dev.toybox.sync launch agent
 // (`bun scripts/sync.ts install`) runs it every POLL_SECONDS so commits pushed elsewhere deploy
-// too.
+// too. The agent reinstalls itself once a landed commit changes its plist.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { $ } from "bun";
@@ -14,6 +14,7 @@ const LABEL = "dev.toybox.sync";
 // Each second of the poll is wait before a landed commit deploys; a run with nothing new costs one
 // fetch.
 const POLL_SECONDS = 15;
+const PLIST = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
 ) as Record<string, string>;
@@ -24,6 +25,7 @@ if (process.argv[2] === "install") {
   install();
 } else {
   await sync();
+  reinstallIfStale();
 }
 
 async function sync() {
@@ -61,12 +63,39 @@ async function sync() {
     .nothrow();
 }
 
+/**
+ * A plist change, such as a shorter poll or a fuller PATH, takes effect only once launchd reloads
+ * the agent, so the agent does that itself instead of waiting for someone to rerun `install`.
+ * launchd names the job in XPC_SERVICE_NAME; outside it, process.execPath may be another Bun than
+ * the plist's. The reinstall runs detached because booting the job out kills its process group.
+ */
+function reinstallIfStale() {
+  if (process.env.XPC_SERVICE_NAME !== LABEL) return;
+  if (existsSync(PLIST) && readFileSync(PLIST, "utf8") === plist()) return;
+  log(`${PLIST} is out of date; reinstalling the launch agent.`);
+  Bun.spawn([process.execPath, join(import.meta.dir, "sync.ts"), "install"], {
+    cwd: REPOSITORY,
+    env,
+    detached: true,
+    stdio: ["ignore", "inherit", "inherit"],
+  }).unref();
+}
+
 function install() {
-  const plist = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
-  mkdirSync(dirname(plist), { recursive: true });
-  writeFileSync(
-    plist,
-    `<?xml version="1.0" encoding="UTF-8"?>
+  mkdirSync(dirname(PLIST), { recursive: true });
+  writeFileSync(PLIST, plist());
+  const domain = `gui/${process.getuid?.()}`;
+  Bun.spawnSync(["launchctl", "bootout", `${domain}/${LABEL}`]);
+  const result = Bun.spawnSync(["launchctl", "bootstrap", domain, PLIST]);
+  log(
+    result.exitCode === 0
+      ? `Installed ${PLIST}`
+      : `launchctl bootstrap failed: ${result.stderr.toString()}`,
+  );
+}
+
+function plist() {
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -81,14 +110,5 @@ function install() {
   <key>StandardErrorPath</key><string>/tmp/toy-box-deploy.log</string>
 </dict>
 </plist>
-`,
-  );
-  const domain = `gui/${process.getuid?.()}`;
-  Bun.spawnSync(["launchctl", "bootout", `${domain}/${LABEL}`]);
-  const result = Bun.spawnSync(["launchctl", "bootstrap", domain, plist]);
-  log(
-    result.exitCode === 0
-      ? `Installed ${plist}`
-      : `launchctl bootstrap failed: ${result.stderr.toString()}`,
-  );
+`;
 }
