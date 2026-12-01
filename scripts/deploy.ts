@@ -5,7 +5,6 @@
 // time, and the git hooks start one in the background after each commit or merge on main. With
 // --skip-failed, as sync.ts runs it, a commit whose checks already failed isn't rerun: a rerun
 // would hide a flaky check and hold up the commit that fixes it.
-// Each run that reaches the checks is recorded (see releases.ts) and published to origin.
 
 import {
   existsSync,
@@ -22,7 +21,6 @@ import { $ } from "bun";
 import {
   CURRENT,
   type Deploy,
-  DEPLOY_NOTES,
   failedToDeploy,
   RELEASES,
   REPOSITORY,
@@ -61,11 +59,8 @@ await withLock(async () => {
   log(`Deploying ${short(sha)} to ${release}`);
   const startedAt = Date.now();
   const steps: Deploy["steps"] = {};
-  const record = async (outcome: Deploy["outcome"]) => {
-    const deploy = { sha, startedAt, endedAt: Date.now(), outcome, steps };
-    recordDeploy(deploy);
-    await publish(deploy);
-  };
+  const record = (outcome: Deploy["outcome"]) =>
+    recordDeploy({ sha, startedAt, endedAt: Date.now(), outcome, steps });
   if (existsSync(release)) await git("worktree", "remove", "--force", release).nothrow();
   rmSync(release, { recursive: true, force: true });
   await git("worktree", "prune");
@@ -86,7 +81,7 @@ await withLock(async () => {
     const result = await $`${process.execPath} ${step}`.cwd(release).env(env).nothrow();
     steps[step.join(" ")] = (Date.now() - started) / 1000;
     if (result.exitCode !== 0) {
-      await record("failed");
+      record("failed");
       log(
         `Not deployed: bun ${step.join(" ")} failed in ${release}. The current release is unchanged.`,
       );
@@ -99,34 +94,13 @@ await withLock(async () => {
   rmSync(next, { force: true });
   symlinkSync(release, next);
   renameSync(next, CURRENT);
-  await record("deployed");
+  record("deployed");
   log(`Deployed ${short(sha)}.`);
   await prune(release);
   if (process.env.TOY_BOX_DEPLOY_RESTART !== "0") {
     await $`${process.execPath} ${join(release, "scripts/restart.ts")}`.cwd(release).env(env);
   }
 });
-
-/**
- * Shares the record beyond this machine: it is appended as a note on the commit under
- * DEPLOY_NOTES and that ref is pushed to origin, where ait serve and `bun run deploy:report` in
- * any clone can read it. Best effort: a failure is logged and the next deploy pushes it again.
- */
-async function publish(deploy: Deploy) {
-  const note = await git(
-    "notes",
-    `--ref=${DEPLOY_NOTES}`,
-    "append",
-    "-m",
-    JSON.stringify(deploy),
-    deploy.sha,
-  ).nothrow();
-  const push =
-    note.exitCode === 0 ? await git("push", "--quiet", "origin", DEPLOY_NOTES).nothrow() : note;
-  if (push.exitCode !== 0) {
-    log(`Publishing the deploy record to origin failed: ${push.stderr.toString().trim()}`);
-  }
-}
 
 /** Keeps the newest releases, and always the current one. */
 async function prune(current: string) {
