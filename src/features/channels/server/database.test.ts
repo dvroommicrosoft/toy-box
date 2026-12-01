@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ChannelConversationMessage, EditChannelTasksInput } from "@channels/model";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
-import { createTestDatabase } from "@/server/database";
+import { createTestDatabase, migrate } from "@/server/database";
 import { RefusalError } from "@/shared/server/http";
 import { ChannelDatabase } from "./database";
 import schema from "./schema";
@@ -24,6 +24,35 @@ async function openChannels() {
 }
 
 describe("channel attention", () => {
+  test("the schema migration preserves legacy request answers without exposing references", async () => {
+    const database = new Bun.SQL({ adapter: "sqlite", filename: ":memory:", strict: true });
+    onTestFinished(() => database.close());
+    await migrate(database, { channels: schema.slice(0, -1) });
+    await database`
+      INSERT INTO channels (id, name, model, latest_sequence, updated_at)
+      VALUES ('legacy', 'Legacy', '{"provider":"copilot","name":"gpt-5.5"}', 3, '2026-01-01')
+    `;
+    await database`
+      INSERT INTO channel_messages
+        (id, channel_id, sequence, sender_type, sender_agent_id, content, request, timestamp)
+      VALUES
+        ('old-question', 'legacy', 1, 'agent', 'legacy', 'Old question', 1, '2026-01-01'),
+        ('old-answer', 'legacy', 2, 'user', NULL, 'Old answer', 0, '2026-01-01'),
+        ('new-question', 'legacy', 3, 'agent', 'legacy', 'Still open', 1, '2026-01-01')
+    `;
+
+    await migrate(database, { channels: schema });
+
+    const channels = new ChannelDatabase(database);
+    expect(await channels.listOpenRequests("legacy")).toMatchObject([
+      { id: "new-question", sequence: 3 },
+    ]);
+    const answer = (await channels.listMessagesAfter("legacy")).find(
+      ({ id }) => id === "old-answer",
+    );
+    expect(answer).not.toHaveProperty("answersRequestSequence");
+  });
+
   async function setup() {
     const channels = await openChannels();
     const channel = await createStoredChannel(channels, { name: "Attention", ...CHANNEL_DEFAULTS });
@@ -153,7 +182,12 @@ describe("channel attention", () => {
     const second = await ask("Choose a shape.");
 
     const unlinked = await post("A note for both.", { type: "user" });
-    expect(unlinked.message.answersRequestSequence).toBeNull();
+    if (unlinked.message.sender.type !== "user") throw new Error("Expected a user message.");
+    expect(
+      "answersRequestSequence" in unlinked.message
+        ? unlinked.message.answersRequestSequence
+        : undefined,
+    ).toBeNull();
     expect(
       (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
     ).toEqual([first.sequence, second.sequence]);
@@ -165,16 +199,70 @@ describe("channel attention", () => {
       content: "Circle.",
       answersRequestSequence: second.sequence,
     });
-    expect(answeredSecond.message.answersRequestSequence).toBe(second.sequence);
+    if (answeredSecond.message.sender.type !== "user") throw new Error("Expected a user message.");
+    expect(
+      "answersRequestSequence" in answeredSecond.message
+        ? answeredSecond.message.answersRequestSequence
+        : undefined,
+    ).toBe(second.sequence);
     expect(answeredSecond.channel.requestSequence).toBe(first.sequence);
     expect(
       (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
     ).toEqual([first.sequence]);
 
     const answeredFirst = await post("Blue.", { type: "user" });
-    expect(answeredFirst.message.answersRequestSequence).toBe(first.sequence);
+    if (answeredFirst.message.sender.type !== "user") throw new Error("Expected a user message.");
+    expect(
+      "answersRequestSequence" in answeredFirst.message
+        ? answeredFirst.message.answersRequestSequence
+        : undefined,
+    ).toBe(first.sequence);
     expect(answeredFirst.channel.requestSequence).toBeNull();
     expect((await channels.getSnapshot(channel.id, 100))?.requests).toEqual([]);
+  });
+
+  test("agents can resolve only their own open requests and record the reason in history", async () => {
+    const { channels, channel, ask } = await setup();
+    const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+    const question = await ask("Which path should we take?");
+    const remaining = await ask("Which test should run next?");
+
+    await expect(
+      channels.resolveRequest(member.id, {
+        requestId: question.sequence,
+        reason: "Other input answered it.",
+      }),
+    ).rejects.toThrow("You can only resolve a request you created.");
+
+    const resolved = await channels.resolveRequest(channel.id, {
+      requestId: question.sequence,
+      reason: "Answered in the review.",
+    });
+    expect(resolved.events).toMatchObject([
+      {
+        type: "message",
+        message: {
+          sender: { type: "system" },
+          content: {
+            type: "request_resolved",
+            actor: { type: "agent", agentId: channel.id },
+            requestSequence: question.sequence,
+            reason: "Answered in the review.",
+          },
+        },
+      },
+    ]);
+    expect((await channels.listMessagesAfter(channel.id)).at(-1)).toMatchObject({
+      sender: { type: "system" },
+      content: { type: "request_resolved", requestSequence: question.sequence },
+    });
+    expect(resolved.channel.requestSequence).toBe(remaining.sequence);
+    expect((await channels.getSnapshot(channel.id, 100))?.requests).toMatchObject([
+      { sequence: remaining.sequence },
+    ]);
+    await expect(
+      channels.resolveRequest(channel.id, { requestId: question.sequence }),
+    ).rejects.toThrow("The request is no longer open.");
   });
 
   test("your message reads the channel through itself", async () => {

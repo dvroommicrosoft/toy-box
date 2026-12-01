@@ -48,8 +48,8 @@ export type AgentRunEntry = {
   collapsible: boolean;
 };
 
-/** A question the lead flagged stays pending until a later user message acknowledges it. */
-export type ChannelRequestState = "pending" | "acknowledged";
+/** A question stays pending until a user answers or its author resolves it. */
+export type ChannelRequestState = "pending" | "resolved";
 
 type RowContext = {
   lead: ChannelAgent;
@@ -78,6 +78,7 @@ export function transcriptRows(
     lead: ChannelAgent;
     members: readonly ChannelAgent[];
     bookmarks?: readonly number[];
+    pendingRequestSequences?: readonly number[];
     /** Where unread messages began on arrival; null or undefined marks none. */
     unreadAfter?: number | null;
     view?: TranscriptView;
@@ -193,7 +194,7 @@ function agentRunEntry(
   const request: ChannelRequestState | undefined = message.request
     ? (pendingRequestSequences?.includes(message.sequence) ?? message.sequence > latestUserSequence)
       ? "pending"
-      : "acknowledged"
+      : "resolved"
     : undefined;
   return {
     message,

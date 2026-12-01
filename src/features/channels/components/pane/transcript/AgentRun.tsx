@@ -155,7 +155,7 @@ function RequestTag({ state }: { state: ChannelRequestState }) {
   ) : (
     <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
       <Check className="size-3" />
-      Replied
+      Resolved
     </span>
   );
 }

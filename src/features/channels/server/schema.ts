@@ -146,4 +146,15 @@ export default [
       ON channel_messages(channel_id, answering_request_sequence)
       WHERE answering_request_sequence IS NOT NULL;
   `,
+  `
+    CREATE INDEX IF NOT EXISTS idx_channel_messages_request
+      ON channel_messages(channel_id, sequence) WHERE request = 1;
+    CREATE INDEX IF NOT EXISTS idx_channel_messages_legacy_answer
+      ON channel_messages(channel_id, sequence)
+      WHERE sender_type = 'user' AND answer_reference_recorded = 0;
+    CREATE INDEX IF NOT EXISTS idx_channel_messages_resolved_request
+      ON channel_messages(channel_id, json_extract(content, '$.requestSequence'))
+      WHERE sender_type = 'system'
+        AND json_extract(content, '$.type') = 'request_resolved';
+  `,
 ];

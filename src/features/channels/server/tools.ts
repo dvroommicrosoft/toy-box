@@ -13,6 +13,7 @@ import {
   createChannelInputSchema,
   editChannelTasksInputSchema,
   durableIdSchema,
+  resolveChannelRequestInputSchema,
   isChannelSystemMessage,
   nameChannelTaskOwners,
   channelArtifactIdentitySchema,
@@ -182,7 +183,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .boolean()
       .optional()
       .describe(
-        "Flags this message as needing the user's decision, context, or action until a user message answers this request.",
+        "Flags this message as needing the user's decision, context, or action until the user answers or you resolve this request.",
       ),
     replies: channelRepliesSchema
       .optional()
@@ -215,13 +216,24 @@ const sendChannelMessageTool = defineTool("send_channel_message", {
     );
     return {
       sequence: message.sequence,
-      ...(input.request && { requestId: message.sequence }),
+      ...(message.request && { requestId: message.sequence }),
     };
   },
 });
 
 /** The same tool plus an input request, which only the lead can make. */
 const sendLeadMessageTool = { ...sendChannelMessageTool, parameters: sendLeadMessageParameters };
+
+const resolveQuestionTool = defineTool("resolve_question", {
+  description:
+    "Resolves one of your open requests when it is no longer relevant or other input answered it. You can resolve only requests you asked. Optionally include a short reason.",
+  parameters: resolveChannelRequestInputSchema,
+  handler: async ({ requestId, reason }, { sessionId }) => {
+    const { resolveChannelRequest } = await import("@channels/server");
+    await resolveChannelRequest(sessionId, { requestId, reason });
+    return { requestId };
+  },
+});
 
 const reactToChannelMessageTool = defineTool("react_to_channel_message", {
   description:
@@ -643,6 +655,7 @@ function createdChannelMembers(members: { id: string; name: string }[]) {
 
 const commonChannelAgentTools = [
   readChannelForAgentTool,
+  resolveQuestionTool,
   setChannelStatusTool,
   reactToChannelMessageTool,
   shareChannelArtifactFromAgentTool,

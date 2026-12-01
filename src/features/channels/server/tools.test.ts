@@ -41,6 +41,19 @@ test("suggested replies parse only with a lead request", () => {
   expect(parameters?.safeParse({ content: "Ship it?", replies }).success).toBe(false);
 });
 
+test("lead and member agents can resolve their own requests", () => {
+  for (const tools of [channelLeadTools, channelMemberTools]) {
+    const resolveQuestion = tools.find(({ name }) => name === "resolve_question");
+    expect(resolveQuestion?.parameters?.parse({ requestId: 12 })).toEqual({ requestId: 12 });
+    expect(
+      resolveQuestion?.parameters?.parse({ requestId: 12, reason: "Answered in a review." }),
+    ).toEqual({ requestId: 12, reason: "Answered in a review." });
+    expect(resolveQuestion?.parameters?.safeParse({ requestId: 12, extra: true }).success).toBe(
+      false,
+    );
+  }
+});
+
 test.each(["lead", "member"] as const)(
   "%s agents can finish idle, waiting, or waiting with a bounded follow-up, ending the turn",
   (role) => {

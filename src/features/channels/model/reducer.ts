@@ -41,6 +41,11 @@ export function reduceChannelState(
       case "routine_deleted":
         state.routines = state.routines.filter(({ id }) => id !== content.routine.id);
         break;
+      case "request_resolved":
+        state.requests = state.requests.filter(
+          ({ sequence }) => sequence !== content.requestSequence,
+        );
+        break;
       case "artifact_removed": {
         const id = workspaceFileId(content.artifact.file);
         state.artifacts = state.artifacts.filter((artifact) => artifact.id !== id);
@@ -49,17 +54,16 @@ export function reduceChannelState(
     }
   }
   if (event.type === "message") {
-    if (!isChannelSystemMessage(event.message)) {
-      if (event.message.request) state.requests = [...state.requests, event.message];
-      if (event.message.sender.type === "user") {
-        if (event.message.answersRequestSequence != null) {
+    const message = event.message;
+    if (!isChannelSystemMessage(message)) {
+      if (message.request) state.requests = [...state.requests, message];
+      if (message.sender.type === "user") {
+        if (message.answersRequestSequence != null) {
           state.requests = state.requests.filter(
-            ({ sequence }) => sequence !== event.message.answersRequestSequence,
+            ({ sequence }) => sequence !== message.answersRequestSequence,
           );
-        } else if (event.message.answersRequestSequence === undefined) {
-          state.requests = state.requests.filter(
-            ({ sequence }) => sequence > event.message.sequence,
-          );
+        } else if (message.answersRequestSequence === undefined) {
+          state.requests = state.requests.filter(({ sequence }) => sequence > message.sequence);
         }
       }
     }

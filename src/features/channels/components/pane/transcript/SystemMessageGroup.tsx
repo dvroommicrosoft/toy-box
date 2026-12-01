@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   CalendarClock,
+  Check,
   FileMinus,
   FileUp,
   Folder,
@@ -100,6 +101,21 @@ const SYSTEM_MESSAGES: {
   tasks_completed: {
     icon: <DoneIndicator className="size-4 shrink-0" />,
     present: () => ({ content: "All tasks completed" }),
+  },
+  request_resolved: {
+    icon: <Check className="size-3.5 shrink-0" />,
+    present: ([{ actor, requestSequence, reason }], { agent }) => ({
+      content: (
+        <>
+          {actorName(actor, agent)} resolved request {requestSequence}
+          {reason && (
+            <>
+              : <Value text={reason} />
+            </>
+          )}
+        </>
+      ),
+    }),
   },
   channel_renamed: {
     icon: <Pencil className="size-3.5 shrink-0" />,

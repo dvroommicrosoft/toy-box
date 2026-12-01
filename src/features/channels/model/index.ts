@@ -410,6 +410,14 @@ export const channelSystemMessageContentSchema = z.discriminatedUnion("type", [
       routine: channelRoutineSchema,
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("request_resolved"),
+      actor: channelActorSchema,
+      requestSequence: z.number().int().positive(),
+      reason: z.string().max(280).nullable(),
+    })
+    .strict(),
 ]);
 export type ChannelSystemMessageContent = z.output<typeof channelSystemMessageContentSchema>;
 
@@ -422,7 +430,7 @@ type ChannelMessageBase = {
 export type ChannelConversationMessage = ChannelMessageBase & {
   sender: ChannelActor;
   content: string;
-  /** The lead asks for the user's response until a user message references this sequence. */
+  /** The lead asks for a user response until a user answers or an agent resolves this sequence. */
   request?: true;
   /** The request this user message answers; null means it was explicitly sent without an answer. */
   answersRequestSequence?: number | null;
@@ -455,7 +463,7 @@ export type ChannelState = {
   lead: ChannelLead;
   members: ChannelMember[];
   messages: ChannelMessage[];
-  /** All unanswered public requests, oldest first, including those outside the message window. */
+  /** All unresolved public requests, oldest first, including those outside the message window. */
   requests: ChannelConversationMessage[];
   /** The sequences of messages the user bookmarked, in order; private to the user. */
   bookmarks: number[];
@@ -562,6 +570,19 @@ export const postChannelMessageInputSchema = z
     message: "A message or attachment is required",
   });
 
+export const resolveChannelRequestInputSchema = z
+  .object({
+    requestId: z.number().int().positive().describe("The request message's sequence."),
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .max(280)
+      .optional()
+      .describe("A short reason for resolving this request."),
+  })
+  .strict();
+
 export const markChannelReadInputSchema = z
   .object({
     channelId: durableIdSchema,
@@ -581,6 +602,7 @@ export type BookmarkChannelMessageInput = z.output<typeof bookmarkChannelMessage
 export type CreateChannelInput = z.output<typeof createChannelInputSchema>;
 export type EditChannelInput = z.output<typeof editChannelInputSchema>;
 export type PostChannelMessageInput = z.output<typeof postChannelMessageInputSchema>;
+export type ResolveChannelRequestInput = z.output<typeof resolveChannelRequestInputSchema>;
 export type UpdateChannelInput = z.output<typeof updateChannelInputSchema>;
 
 type ChannelReadPosition = Pick<Channel, "latestSequence" | "seenThrough">;

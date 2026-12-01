@@ -36,7 +36,7 @@ synchronization, and [Push](../push/AGENTS.md) owns delivery to devices.
    they name. A woken agent runs one private turn: it reads the Channel, acts publicly, and
    finishes, optionally leaving a waiting status.
 4. **Involve the user.** The lead sends a question flagged as a request, or posts a result and
-   completes the task list. The sidebar holds each until the user replies or reads it.
+   completes the task list. the sidebar holds each request until the user answers or its author resolves it.
 5. **Keep going.** Follow-ups privately wake waiting agents and routines wake the lead on a schedule,
    so ongoing work advances without anyone posting.
 6. **Close.** Completing the task list is the lead's evidence-backed judgment that the work is done,
@@ -188,8 +188,10 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
   sequence.
 - A one-click reply or Reply action names the request it answers. A free-typed user post answers the
   sole open request, but with multiple open requests it answers none. The message's
-  `answersRequestSequence` records that relationship, and `ChannelState.requests` retains every
-  unanswered request. Reading never answers a request.
+  `answersRequestSequence` records that relationship. An agent can resolve only its own request
+  with `resolve_question`, optionally recording a reason; the compact `request_resolved` system
+  message is the history record. Both paths close the request, and `ChannelState.requests` retains
+  every unresolved request. Reading never resolves a request.
 - A completion is unread while it follows `seenThrough`, and reading it acknowledges it. A user
   message reads the Channel through itself, so a reply from the sidebar or a notification never
   leaves it unread.
@@ -361,8 +363,9 @@ Commits persist the reducer's tasks and its request and completion cursors along
 so a `tasks` event or an unlinking message is the only way tasks change, and reads select them
 directly. The snapshot retains every open request, including requests outside the message window.
 New user messages record the answered request sequence, while old messages without a reference keep
-their former acknowledgement behavior. Row decoders produce the public messages, artifacts, and
-requests that reads, snapshots, and live events share.
+their former acknowledgement behavior. Agent resolutions are recorded as `request_resolved` system
+messages. Row decoders produce the public messages, artifacts, and requests that reads, snapshots,
+and live events share.
 
 Message sequence is transcript order and the basis of paging and read positions. Revision is detail
 state order and advances for every durable public change, including tasks, model, shared reads,
@@ -428,7 +431,7 @@ image uploads `{ mimeType, base64 }`. Retrying an ID the Channel already has ret
 message without delivering again, and an ID from another Channel returns 422.
 
 `POST …/read` accepts `{ sequence }`, uses the same monotonic read operation as the browser, and
-returns `{ seenThrough }`. Reading acknowledges completion but never answers a request. `PUT` and
+returns `{ seenThrough }`. Reading acknowledges completion but never resolves a request. `PUT` and
 `DELETE …/bookmarks/:sequence` bookmark and unbookmark a message idempotently and return 204;
 bookmarking a system or missing message returns 422.
 
@@ -485,7 +488,7 @@ older rows over live updates. Message and read cursors are not catalog versions.
 and their `isWorking` flags, and a derived `status`: waiting for a reply, unread completion, or
 unread messages. The sidebar and app SDK share this hook and its caches. Descriptive agent status
 belongs to the detail stream. `channelAttention(channel, isOpen)` owns which marks an open Channel
-hides: a request stays while it's open, and completion and unread messages clear. The sidebar and
+hides: a request stays while unresolved, and completion and unread messages clear. The sidebar and
 palette both read it.
 
 A visible pane subscribes to a `ChannelState` through one streamed Query: the first connection
@@ -634,7 +637,7 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   Artifact references stay on their directly attributed tasks and never roll up, and open ordinary
   file panes without toggling the parent.
 - Sidebar priority is waiting, unread completion, ordinary unread, then live lead or member
-  activity; open Channels suppress completion like unread, but never suppress an unanswered request.
+  activity; open Channels suppress completion like unread, but never suppress an unresolved request.
 - The collapsed sidebar's rail lists each Channel that is waiting, has an unread completion, or has
   a working agent, by its avatar with that mark, and opens it without expanding the sidebar.
 - Hovering a waiting Channel's row or rail avatar previews the catalog's newest open request with its

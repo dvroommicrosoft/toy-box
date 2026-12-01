@@ -31,7 +31,7 @@ const snapshot: ChannelState = {
   messages: [message(101)],
   artifacts: [],
   routines: [],
-  request: null,
+  requests: [],
   bookmarks: [],
 };
 
@@ -54,7 +54,7 @@ test.each([undefined, 0])(
       latestSequence: 102,
       seenThrough: 102,
       revision: 102,
-      requests: [],
+      request: null,
     };
     stream.client.setQueryData(channelQueries.list.queryKey, {
       channels: [acknowledged],

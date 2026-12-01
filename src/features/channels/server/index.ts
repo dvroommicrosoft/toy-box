@@ -9,6 +9,7 @@ import type {
   ChannelActor,
   ChannelReaction,
   ChannelRoutine,
+  ResolveChannelRequestInput,
   CreateChannelMemberInput,
   CreateChannelInput,
   EditChannelInput,
@@ -276,6 +277,14 @@ export async function postChannelMessage(
   return change.message;
 }
 
+export async function resolveChannelRequest(
+  agentId: string,
+  input: ResolveChannelRequestInput,
+): Promise<void> {
+  const change = await new ChannelDatabase(await getStateDatabase()).resolveRequest(agentId, input);
+  publishChannelChange(change);
+}
+
 export async function readChannel(channelId: string, beforeSequence?: number) {
   const database = new ChannelDatabase(await getStateDatabase());
   const channel = await database.getChannel(channelId);
@@ -331,10 +340,11 @@ async function assembleChannelRead(
   messages: ChannelMessage[],
   hasMore: boolean,
 ) {
-  const [roster, artifacts, routines] = await Promise.all([
+  const [roster, artifacts, routines, requests] = await Promise.all([
     database.getRoster(channel.id),
     database.listArtifacts(channel.id),
     database.listRoutines(channel.id),
+    database.listOpenRequests(channel.id),
   ]);
   if (!roster) throw new NotFoundError("Channel");
   const { lead, members } = roster;
@@ -343,6 +353,7 @@ async function assembleChannelRead(
     lead,
     members,
     messages,
+    requests,
     artifacts,
     routines,
     hasMore,

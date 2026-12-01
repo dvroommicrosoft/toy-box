@@ -36,6 +36,7 @@ import {
   type EditChannelInput,
   type EditChannelTasksInput,
   type SetChannelRoutineInput,
+  type ResolveChannelRequestInput,
   type UpdateChannelInput,
 } from "@channels/model";
 import { reduceChannel } from "@channels/model/reducer";
@@ -213,6 +214,10 @@ export class ChannelDatabase {
     return channelMembersFromWorkers(
       await new WorkerDatabase(this.db).list({ type: "channel", channelId }),
     );
+  }
+
+  async listOpenRequests(channelId: string): Promise<ChannelConversationMessage[]> {
+    return (await readPendingRequests(this.db, channelId)).get(channelId) ?? [];
   }
 
   async getMember(agentId: string) {
@@ -458,6 +463,33 @@ export class ChannelDatabase {
         message: change.message,
         acknowledgedRequest,
       };
+    });
+  }
+
+  async resolveRequest(agentId: string, { requestId, reason }: ResolveChannelRequestInput) {
+    return inStateTransaction(this.db, async (db) => {
+      const worker = await requireChannelWorker(db, agentId);
+      const channel = await requireChannel(db, worker.channelId);
+      const [request] = await db<{ sequence: number }[]>`
+        SELECT sequence FROM channel_messages
+        WHERE channel_id = ${worker.channelId}
+          AND sequence = ${requestId}
+          AND request = 1
+          AND sender_type = 'agent'
+          AND sender_agent_id = ${agentId}
+      `;
+      if (!request) throw new RefusalError("You can only resolve a request you created.");
+      const openRequests = (await readPendingRequests(db, worker.channelId)).get(worker.channelId);
+      if (!openRequests?.some(({ sequence }) => sequence === requestId)) {
+        throw new RefusalError("The request is no longer open.");
+      }
+      const change = await appendSystemMessage(db, worker.channelId, {
+        type: "request_resolved",
+        actor: { type: "agent", agentId },
+        requestSequence: requestId,
+        reason: reason ?? null,
+      });
+      return recordChannelChange(db, channel, [change]);
     });
   }
 
@@ -768,8 +800,12 @@ async function recordChannelChange<Event extends ChannelEvent>(
   const channel = events.reduce(reduceChannel, previous);
   if (
     events.some(
-      ({ type, message }) =>
-        type === "message" && (message.request || message.sender.type === "user"),
+      (event) =>
+        event.type === "message" &&
+        (event.message.request === true ||
+          event.message.sender.type === "user" ||
+          (isChannelSystemMessage(event.message) &&
+            event.message.content.type === "request_resolved")),
     )
   ) {
     const requests = (await readPendingRequests(db, channel.id)).get(channel.id) ?? [];
@@ -893,9 +929,13 @@ function appendSystemMessage(db: Bun.SQL, channelId: string, content: ChannelSys
 async function appendMessage(
   db: Bun.SQL,
   channelId: string,
-  build: (
-    position: Pick<ChannelMessage, "sequence" | "timestamp">,
-  ) => Omit<ChannelMessage, "attachments"> & { attachments?: string[] },
+  build: (position: Pick<ChannelMessage, "sequence" | "timestamp">) => Omit<
+    ChannelMessage,
+    "attachments"
+  > & {
+    attachments?: string[];
+    answersRequestSequence?: number | null;
+  },
 ) {
   const now = new Date().toISOString();
   const [channel] = await db<Pick<ChannelRow, "latest_sequence" | "revision">[]>`
@@ -1004,13 +1044,22 @@ async function readPendingRequests(db: Bun.SQL, channelId?: string) {
           AND legacy_answer.answer_reference_recorded = 0
           AND legacy_answer.sequence > question.sequence
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM channel_messages AS resolution
+        WHERE resolution.channel_id = question.channel_id
+          AND resolution.sender_type = 'system'
+          AND json_extract(resolution.content, '$.type') = 'request_resolved'
+          AND json_extract(resolution.content, '$.requestSequence') = question.sequence
+      )
     ORDER BY question.channel_id, question.sequence
   `;
   const requests = new Map<string, ChannelConversationMessage[]>();
   for (const row of rows) {
     const message = messageFromRow(row, []);
     if (!isChannelSystemMessage(message)) {
-      requests.set(row.channel_id, [...(requests.get(row.channel_id) ?? []), message]);
+      const channelRequests = requests.get(row.channel_id);
+      if (channelRequests) channelRequests.push(message);
+      else requests.set(row.channel_id, [message]);
     }
   }
   return requests;

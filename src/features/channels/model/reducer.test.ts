@@ -137,7 +137,7 @@ test("metadata messages update the public channel alongside transcript activity"
   ]);
 });
 
-test("requests survive paging and reading, receive reactions, and clear only when individually answered", () => {
+test("requests survive paging and reading, receive reactions, and close when answered or resolved", () => {
   const otherReaction = { agentId: "designer", reaction: "done" as const };
   const question = {
     ...message(102),
@@ -231,6 +231,17 @@ test("requests survive paging and reading, receive reactions, and clear only whe
   });
   expect(replied.requests).toEqual([earlierQuestion]);
   expect(replied.channel.requestSequence).toBe(1);
+  const resolved = reduceChannelState(
+    replied,
+    system(206, {
+      type: "request_resolved",
+      actor: { type: "agent", agentId: "channel" },
+      requestSequence: earlierQuestion.sequence,
+      reason: "Answered by the review.",
+    }),
+  );
+  expect(resolved.requests).toEqual([]);
+  expect(resolved.channel.requestSequence).toBeNull();
 });
 
 test("an explicitly unlinked post leaves multiple requests open, while legacy posts retain old behavior", () => {

@@ -108,13 +108,14 @@ async function invokeTool(
   sessionId = "coordinator",
   agentOnly = false,
   directory = tmpdir(),
+  leadOnly = false,
 ) {
-  const tool = [
-    ...(agentOnly ? [] : channelTools),
-    createChannelMembersTool,
-    ...channelMemberTools,
-    ...channelLeadTools,
-  ].find((tool) => tool.name === name) as Tool | undefined;
+  const sessionTools = leadOnly
+    ? [...channelLeadTools, ...channelMemberTools]
+    : [...channelMemberTools, ...channelLeadTools];
+  const tool = [...(agentOnly ? [] : channelTools), createChannelMembersTool, ...sessionTools].find(
+    (tool) => tool.name === name,
+  ) as Tool | undefined;
   if (!tool) throw new Error(`Tool not found: ${name}`);
   const result = await tool.handler(tool.parameters?.parse(input) ?? input, {
     sessionId,
@@ -371,6 +372,8 @@ test("a request message returns its sequence as the request id and answers carry
     { content: "Which direction?", request: true },
     channel.id,
     true,
+    tmpdir(),
+    true,
   );
   expect(question).toEqual({ sequence: 1, requestId: 1 });
   expect((await invokeTool("read_channel", {}, channel.id, true)).requests).toMatchObject([
@@ -388,6 +391,49 @@ test("a request message returns its sequence as the request id and answers carry
   expect(read.messages.at(-1)).toMatchObject({
     sequence: 2,
     answersRequestSequence: question.requestId,
+  });
+});
+
+test("resolve_question records the caller and reason, and removes only its open request", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Questions", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+  onTestFinished(() => releaseChannelEvents(channel.id));
+
+  const question = await invokeTool(
+    "send_channel_message",
+    { content: "Which direction?", request: true },
+    channel.id,
+    true,
+    tmpdir(),
+    true,
+  );
+  await expect(
+    invokeTool(
+      "resolve_question",
+      { requestId: question.requestId, reason: "Other input answered it." },
+      member.id,
+      true,
+    ),
+  ).rejects.toThrow("You can only resolve a request you created.");
+
+  expect(
+    await invokeTool(
+      "resolve_question",
+      { requestId: question.requestId, reason: "Answered in the review." },
+      channel.id,
+      true,
+    ),
+  ).toEqual({ requestId: question.requestId });
+  const read = await invokeTool("read_channel", {}, channel.id, true);
+  expect(read.requests).toEqual([]);
+  expect(read.messages.at(-1)).toMatchObject({
+    content: {
+      type: "request_resolved",
+      actor: "@lead",
+      requestSequence: question.requestId,
+      reason: "Answered in the review.",
+    },
   });
 });
 
@@ -681,6 +727,7 @@ test("agents receive full context until their read cursor advances, whatever det
     agents: [],
     messages: [],
     hasMore: false,
+    requests: [],
   });
 });
 
@@ -775,7 +822,13 @@ test("compact reads scope tasks and live statuses without losing idle authors or
   onTestFinished(() => deleteSessionActivity(builder.id));
 
   const compact = await invokeTool("read_channel", {}, builder.id, true);
-  expect(Object.keys(compact).sort()).toEqual(["agents", "hasMore", "messages", "unfinishedTasks"]);
+  expect(Object.keys(compact).sort()).toEqual([
+    "agents",
+    "hasMore",
+    "messages",
+    "requests",
+    "unfinishedTasks",
+  ]);
   expect(compact.unfinishedTasks).toEqual([
     { ...tasks[1], elapsedMinutes: 12, children: [{ ...mine, elapsedMinutes: 12 }] },
   ]);
@@ -809,6 +862,7 @@ test("compact reads scope tasks and live statuses without losing idle authors or
     tasks: readTasks,
     messages: [],
     hasMore: false,
+    requests: [],
   });
 });
 
