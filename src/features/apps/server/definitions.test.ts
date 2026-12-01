@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, onTestFinished, spyOn, test } from "bun:test";
+import { getProblems } from "@workspace/server/state/problems";
 import {
   AppDefinitionRegistry,
   parseAppDefinitionFiles,
@@ -204,6 +205,35 @@ describe("app definition registry", () => {
     await expect(registry.register("dashboard")).rejects.toThrow();
     expect(await registry.get("dashboard")).toMatchObject({ revision: registered.revision, tsx });
     expect(await registry.getBundle("dashboard", registered.revision)).toBe(bundle);
+  });
+
+  test("reports an unreadable definition as a workspace problem until it registers or is removed", async () => {
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errors.mockRestore());
+    const problem = () => getProblems().find(({ id }) => id === "app-definition:broken");
+    const { registry, root } = await createRegistry();
+    await writeDefinition(root, "broken", {
+      tsx: "export default function App() { return null; }",
+    });
+    await writeFile(join(root, "broken", "app.json"), "{", "utf-8");
+    await writeDefinition(root, "gone", { tsx: "export default function App() { return null; }" });
+    await rm(join(root, "gone", "app.tsx"));
+
+    expect(await registry.list()).toEqual([]);
+    expect(problem()).toMatchObject({
+      source: "Apps",
+      message: expect.stringContaining('Unable to read app definition "broken"'),
+    });
+    expect(getProblems().map(({ id }) => id)).toContain("app-definition:gone");
+
+    await writeDefinition(root, "broken", {
+      tsx: "export default function App() { return null; }",
+    });
+    await registry.register("broken");
+    expect(problem()).toBeUndefined();
+
+    expect(await registry.uninstall("gone")).toBe(true);
+    expect(getProblems().map(({ id }) => id)).not.toContain("app-definition:gone");
   });
 
   test("discovers definitions without compiling their bundles", async () => {
