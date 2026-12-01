@@ -33,6 +33,8 @@ process-local like drafts (a restart starts clean and the failing component repo
 Features call `reportProblem(id, { source, message })` and `resolveProblems(idOrPrefix)` from
 `server/state/problems.ts`; each real change broadcasts `problem.reported` or `problem.resolved`,
 and re-reporting the same id and message is silent.
+A feature's `server/startup.ts` (and the bundled skill install) that throws is reported as
+`startup:<feature>` by the boot plugin, and resolved when a later start succeeds.
 The sidebar footer shows a count and the full messages while any exist. A failure tied to one
 session or channel belongs on that entity's own error state instead. The router's default error
 component shows the underlying error message with a Retry.

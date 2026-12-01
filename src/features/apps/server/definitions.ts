@@ -15,6 +15,7 @@ import {
   type AppDefinition,
 } from "@apps/model";
 import type { CompiledAppBundle } from "@apps/runtime";
+import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
 
 const MANIFEST_FILE = "app.json";
 const COMPONENT_FILE = "app.tsx";
@@ -130,6 +131,7 @@ export class AppDefinitionRegistry {
       if (!installed.has(id)) return false;
     }
     installed.delete(id);
+    resolveProblems(definitionProblemId(id));
     return true;
   }
 
@@ -158,6 +160,10 @@ export class AppDefinitionRegistry {
             return await this.readDiskDefinition(id.data);
           } catch (error) {
             console.error(`Skipping invalid app definition "${entry.name}":`, error);
+            reportProblem(definitionProblemId(id.data), {
+              source: "Apps",
+              message: error instanceof Error ? error.message : String(error),
+            });
             return null;
           }
         }),
@@ -177,7 +183,9 @@ export class AppDefinitionRegistry {
         Bun.file(join(directory, MANIFEST_FILE)).text(),
         Bun.file(join(directory, COMPONENT_FILE)).text(),
       ]);
-      return sourceFromFiles(id, { manifest: rawManifest, tsx });
+      const source = sourceFromFiles(id, { manifest: rawManifest, tsx });
+      resolveProblems(definitionProblemId(id));
+      return source;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`Unable to read app definition "${id}": ${detail}`, { cause: error });
@@ -210,6 +218,10 @@ export function parseAppDefinitionFiles(files: AppDefinitionFiles): AppDefinitio
 function definitionFromSource(source: AppDefinitionSource): AppDefinition {
   const { tsx: _, ...definition } = source;
   return definition;
+}
+
+function definitionProblemId(id: string): string {
+  return `app-definition:${id}`;
 }
 
 function defaultAppsRoot(): string {
