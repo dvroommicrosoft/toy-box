@@ -14,6 +14,7 @@ import {
   createChannelInputSchema,
   editChannelTasksInputSchema,
   durableIdSchema,
+  resolveChannelRequestInputSchema,
   isChannelSystemMessage,
   nameChannelTaskOwners,
   channelArtifactIdentitySchema,
@@ -183,7 +184,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .boolean()
       .optional()
       .describe(
-        "Flags this message as needing the user's decision, context, or action until the user next posts or the request is resolved.",
+        "Flags this message as needing the user's decision, context, or action until the user answers or you resolve this request.",
       ),
     action: channelActionSchema
       .optional()
@@ -202,7 +203,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
 
 const sendChannelMessageTool = defineTool("send_channel_message", {
   description:
-    "Publishes a Markdown channel message without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody.",
+    "Publishes a Markdown channel message without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody. When request is true or action is set, the result includes requestId, which is the question's sequence.",
   parameters: sendChannelMessageParameters,
   handler: async (
     { attachments, ...input }: z.output<typeof sendLeadMessageParameters>,
@@ -219,32 +220,24 @@ const sendChannelMessageTool = defineTool("send_channel_message", {
       },
       { type: "agent", agentId: sessionId },
     );
-    return { sequence: message.sequence };
+    return {
+      sequence: message.sequence,
+      ...(message.request && { requestId: message.sequence }),
+    };
   },
 });
 
 /** The same tool plus an input request, which only the lead can make. */
 const sendLeadMessageTool = { ...sendChannelMessageTool, parameters: sendLeadMessageParameters };
 
-const resolveRequestTool = defineTool("resolve_request", {
+const resolveQuestionTool = defineTool("resolve_question", {
   description:
-    "Resolves the user's pending request without their reply, such as an action you saw them complete or an ask that no longer applies. It also resolves earlier requests and posts a system message. Does not wake agents or end the turn.",
-  parameters: z.object({
-    sequence: z
-      .number()
-      .int()
-      .positive()
-      .optional()
-      .describe("The request message's sequence. Defaults to the open request."),
-  }),
-  handler: async ({ sequence }, { sessionId }) => {
+    "Resolves one of your open requests when it is no longer relevant or other input answered it. You can resolve only requests you asked. Optionally include a short reason.",
+  parameters: resolveChannelRequestInputSchema,
+  handler: async ({ requestId, reason }, { sessionId }) => {
     const { resolveChannelRequest } = await import("@channels/server");
-    if (
-      !(await resolveChannelRequest(sessionId, sequence, { type: "agent", agentId: sessionId }))
-    ) {
-      throw new Error("No pending request to resolve.");
-    }
-    return "Done";
+    await resolveChannelRequest(sessionId, { requestId, reason });
+    return { requestId };
   },
 });
 
@@ -505,8 +498,26 @@ function channelReadForTool(
       }),
     };
   });
+  const requests = result.requests.map(({ id, sequence, sender, attachments, ...request }) => ({
+    ...request,
+    requestId: sequence,
+    sender: who(sender),
+    ...(agentId &&
+      request.reactions && {
+        reactions: request.reactions.map(({ agentId, reaction }) => ({
+          agent: handle({ type: "agent", agentId }),
+          reaction,
+        })),
+      }),
+    ...(attachments && {
+      attachments: attachments.map(({ name }) =>
+        channelAttachmentPath(result.channel.id, id, name),
+      ),
+    }),
+  }));
   return {
     ...channelReadContextForTool(result, detail, handle, agentId),
+    requests,
     messages,
     hasMore: result.hasMore,
   };
@@ -650,6 +661,7 @@ function createdChannelMembers(members: { id: string; name: string }[]) {
 
 const commonChannelAgentTools = [
   readChannelForAgentTool,
+  resolveQuestionTool,
   setChannelStatusTool,
   reactToChannelMessageTool,
   shareChannelArtifactFromAgentTool,
@@ -664,7 +676,6 @@ const commonChannelAgentTools = [
 export const channelLeadTools = [
   ...commonChannelAgentTools,
   sendLeadMessageTool,
-  resolveRequestTool,
   createCurrentChannelMembersTool,
   updateChannelMemberTool,
   removeChannelMemberTool,

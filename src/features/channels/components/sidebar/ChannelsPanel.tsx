@@ -14,6 +14,8 @@ import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 import { channelSidebarStatus } from "./status";
 import { ChannelRequestPreview } from "./ChannelRequestPreview";
 
+export const CHANNELS_EMPTY_MESSAGE = "Channels keep a team of agents working together.";
+
 export function ChannelsPanel({
   isExpanded,
   onExpandedChange,
@@ -21,6 +23,32 @@ export function ChannelsPanel({
   isExpanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 }) {
+  const { items, activity } = useChannelListItems();
+
+  return (
+    <SidebarPanel
+      title="Channels"
+      isExpanded={isExpanded}
+      onExpandedChange={onExpandedChange}
+      activity={activity}
+      action={<CreateChannelButton />}
+      emptyMessage={CHANNELS_EMPTY_MESSAGE}
+    >
+      {items}
+    </SidebarPanel>
+  );
+}
+
+export function CreateChannelButton() {
+  return (
+    <CommandButton command="channel.create" size="icon" variant="ghost" className="h-6 w-6">
+      <Plus className="h-4 w-4" />
+    </CommandButton>
+  );
+}
+
+/** One keyed row per Channel, opened through the workspace roots, and what they're doing. */
+export function useChannelListItems() {
   const { selectRoot, isOpen } = useWorkspaceRoots();
   const channels = useChannels();
 
@@ -29,58 +57,47 @@ export function ChannelsPanel({
     return { ...entry, status: attention && channelSidebarStatus(entry.channel, attention) };
   });
 
-  return (
-    <SidebarPanel
-      title="Channels"
-      isExpanded={isExpanded}
-      onExpandedChange={onExpandedChange}
-      activity={{
-        waiting: rows.some(({ status }) => status?.kind === "waiting"),
-        finished: rows.some(({ status }) => status?.kind === "finished"),
-        unread: rows.some(({ status }) => status?.kind === "unread"),
-        running: channels.some(({ agents }) => agents.some(({ isWorking }) => isWorking)),
-      }}
-      action={
-        <CommandButton command="channel.create" size="icon" variant="ghost" className="h-6 w-6">
-          <Plus className="h-4 w-4" />
-        </CommandButton>
-      }
-      emptyMessage="Channels keep a team of agents working together."
-    >
-      {rows.map(({ channel, agents, status }) => {
-        const { directory, request } = channel;
-        const row = (
-          <SidebarListItem
-            key={channel.id}
-            title={channel.name}
-            titleContent={
-              <span className="flex items-center gap-3">
-                <span>{channel.name}</span>
-                <WorkingAgents
-                  working={agents.filter(({ isWorking }) => isWorking).map((agent) => ({ agent }))}
-                  variant="compact"
-                />
-              </span>
-            }
-            icon={<ChannelAvatar avatar={channel.avatar} className="size-7" />}
-            time={<RelativeTime date={channel.updatedAt} />}
-            badge={directory ? <SessionMetadataBadges cwd={directory} /> : undefined}
-            menuItems={<CommandMenuItems commands={channelCommands(channel)} />}
-            status={status}
-            isActive={isOpen(createChannelPane(channel.id))}
-            onClick={(event) =>
-              selectRoot(createChannelPane(channel.id), event.metaKey || event.ctrlKey)
-            }
-          />
-        );
-        return request ? (
-          <ChannelRequestPreview key={channel.id} channelId={channel.id} request={request}>
-            <div>{row}</div>
-          </ChannelRequestPreview>
-        ) : (
-          row
-        );
-      })}
-    </SidebarPanel>
-  );
+  const activity = {
+    waiting: rows.some(({ status }) => status?.kind === "waiting"),
+    finished: rows.some(({ status }) => status?.kind === "finished"),
+    unread: rows.some(({ status }) => status?.kind === "unread"),
+    running: channels.some(({ agents }) => agents.some(({ isWorking }) => isWorking)),
+  };
+
+  const items = rows.map(({ channel, agents, status }) => {
+    const { directory, request } = channel;
+    const row = (
+      <SidebarListItem
+        key={channel.id}
+        title={channel.name}
+        titleContent={
+          <span className="flex items-center gap-3">
+            <span>{channel.name}</span>
+            <WorkingAgents
+              working={agents.filter(({ isWorking }) => isWorking).map((agent) => ({ agent }))}
+              variant="compact"
+            />
+          </span>
+        }
+        icon={<ChannelAvatar avatar={channel.avatar} className="size-7" />}
+        time={<RelativeTime date={channel.updatedAt} />}
+        badge={directory ? <SessionMetadataBadges cwd={directory} /> : undefined}
+        menuItems={<CommandMenuItems commands={channelCommands(channel)} />}
+        status={status}
+        isActive={isOpen(createChannelPane(channel.id))}
+        onClick={(event) =>
+          selectRoot(createChannelPane(channel.id), event.metaKey || event.ctrlKey)
+        }
+      />
+    );
+    return request ? (
+      <ChannelRequestPreview key={channel.id} channelId={channel.id} request={request}>
+        <div>{row}</div>
+      </ChannelRequestPreview>
+    ) : (
+      row
+    );
+  });
+
+  return { items, activity };
 }

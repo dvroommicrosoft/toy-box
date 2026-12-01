@@ -36,6 +36,8 @@ import {
   type EditChannelInput,
   type EditChannelTasksInput,
   type SetChannelRoutineInput,
+  type ResolveChannelRequestInput,
+  type ResolveUserChannelRequestInput,
   type UpdateChannelInput,
 } from "@channels/model";
 import { reduceChannel } from "@channels/model/reducer";
@@ -98,7 +100,7 @@ export class ChannelDatabase {
       channels: rows.map((row) => ({
         ...channelMetadataFromRow(row),
         revision: row.revision,
-        request: requests.get(row.id) ?? null,
+        request: requests.get(row.id)?.at(-1) ?? null,
       })),
       members: workers.flatMap((worker) =>
         !channelIds.has(worker.channelId) || isChannelLead(worker)
@@ -185,10 +187,7 @@ export class ChannelDatabase {
       return {
         channel,
         bookmarks: channelBookmarksSchema.parse(JSON.parse(row.bookmarks)),
-        request:
-          channel.requestSequence === null
-            ? null
-            : await readRequest(db, channelId, channel.requestSequence),
+        requests: (await readPendingRequests(db, channelId)).get(channelId) ?? [],
         revision: row.revision,
         ...channelRoster(await new WorkerDatabase(db).list({ type: "channel", channelId })),
         messages: await listMessagesBefore(db, channelId, undefined, messageLimit),
@@ -216,6 +215,10 @@ export class ChannelDatabase {
     return channelMembersFromWorkers(
       await new WorkerDatabase(this.db).list({ type: "channel", channelId }),
     );
+  }
+
+  async listOpenRequests(channelId: string): Promise<ChannelConversationMessage[]> {
+    return (await readPendingRequests(this.db, channelId)).get(channelId) ?? [];
   }
 
   async getMember(agentId: string) {
@@ -307,6 +310,27 @@ export class ChannelDatabase {
 
   async clearAgentStatus(agentId: string, state: ChannelAgentStatus["state"]) {
     return changeAgentStatus(this.db, agentId, undefined, false, state);
+  }
+
+  async appendAgentTurnFailure(channelId: string, agentId: string, error: string) {
+    return inStateTransaction(this.db, async (db) => {
+      const worker = await new WorkerDatabase(db).get(agentId, "channel");
+      if (!worker || worker.channelId !== channelId) return null;
+      const status = await changeAgentStatusInTransaction(db, agentId, {
+        state: "error",
+        text: error.slice(0, 100).trim(),
+      });
+      if (!status) return null;
+      const change = await appendSystemMessage(db, channelId, {
+        type: "agent_turn_failed",
+        actor: { type: "agent", agentId },
+        error,
+      });
+      return {
+        channelId,
+        events: [...status.events, change],
+      };
+    });
   }
 
   /** The lead's update, whose ID is its Channel's. */
@@ -402,6 +426,7 @@ export class ChannelDatabase {
     attachments,
     request: flagged,
     replies,
+    answersRequestSequence,
     ...message
   }: Omit<
     ChannelConversationMessage,
@@ -416,6 +441,9 @@ export class ChannelDatabase {
     if (request && !(message.sender.type === "agent" && message.sender.agentId === channelId)) {
       throw new Error("Only the channel lead can request input.");
     }
+    if (answersRequestSequence !== undefined && message.sender.type !== "user") {
+      throw new RefusalError("Only a user message can answer a request.");
+    }
     return inStateTransaction(this.db, async (db) => {
       const channel = await requireChannel(db, channelId);
       // Message IDs are unique across Channels.
@@ -427,11 +455,29 @@ export class ChannelDatabase {
         const replay = await recordChannelChange(db, channel, []);
         return { ...replay, message: messageFromRow(row, []), acknowledgedRequest: false };
       }
-      const acknowledgedRequest =
-        message.sender.type === "user" && channel.requestSequence !== null;
+      const openRequests = (await readPendingRequests(db, channelId)).get(channelId) ?? [];
+      const resolvedAnswerSequence =
+        message.sender.type !== "user"
+          ? undefined
+          : answersRequestSequence !== undefined
+            ? answersRequestSequence
+            : openRequests.length === 1
+              ? openRequests[0]!.sequence
+              : null;
+      if (
+        resolvedAnswerSequence !== undefined &&
+        resolvedAnswerSequence !== null &&
+        !openRequests.some(({ sequence }) => sequence === resolvedAnswerSequence)
+      ) {
+        throw new RefusalError("The request is no longer open.");
+      }
+      const acknowledgedRequest = resolvedAnswerSequence != null;
       const change = await appendMessage(db, channelId, (position) => ({
         ...message,
         ...position,
+        ...(message.sender.type === "user"
+          ? { answersRequestSequence: resolvedAnswerSequence ?? null }
+          : {}),
         ...(request ? { request: true as const } : {}),
         ...(replies ? { replies } : {}),
         ...(attachments?.length ? { attachments } : {}),
@@ -441,6 +487,50 @@ export class ChannelDatabase {
         message: change.message,
         acknowledgedRequest,
       };
+    });
+  }
+
+  async resolveRequest(agentId: string, { requestId, reason }: ResolveChannelRequestInput) {
+    return inStateTransaction(this.db, async (db) => {
+      const worker = await requireChannelWorker(db, agentId);
+      const channel = await requireChannel(db, worker.channelId);
+      const [request] = await db<{ sequence: number }[]>`
+        SELECT sequence FROM channel_messages
+        WHERE channel_id = ${worker.channelId}
+          AND sequence = ${requestId}
+          AND request = 1
+          AND sender_type = 'agent'
+          AND sender_agent_id = ${agentId}
+      `;
+      if (!request) throw new RefusalError("You can only resolve a request you created.");
+      const openRequests = (await readPendingRequests(db, worker.channelId)).get(worker.channelId);
+      if (!openRequests?.some(({ sequence }) => sequence === requestId)) {
+        throw new RefusalError("The request is no longer open.");
+      }
+      const change = await appendSystemMessage(db, worker.channelId, {
+        type: "request_resolved",
+        actor: { type: "agent", agentId },
+        requestSequence: requestId,
+        reason: reason ?? null,
+      });
+      return recordChannelChange(db, channel, [change]);
+    });
+  }
+
+  /** The user resolves any open request without replying. Returns null when it's no longer open, so
+   *  a second click changes nothing. */
+  async resolveRequestForUser({ channelId, requestId, reason }: ResolveUserChannelRequestInput) {
+    return inStateTransaction(this.db, async (db) => {
+      const channel = await requireChannel(db, channelId);
+      const openRequests = (await readPendingRequests(db, channelId)).get(channelId);
+      if (!openRequests?.some(({ sequence }) => sequence === requestId)) return null;
+      const change = await appendSystemMessage(db, channelId, {
+        type: "request_resolved",
+        actor: { type: "user" },
+        requestSequence: requestId,
+        reason: reason ?? null,
+      });
+      return recordChannelChange(db, channel, [change]);
     });
   }
 
@@ -520,47 +610,6 @@ export class ChannelDatabase {
         RETURNING revision
       `;
       return { channelId, events: [{ type: "bookmarks" as const, bookmarks, revision }] };
-    });
-  }
-
-  /** Resolves a pending request, by default the open one, and every request before it. Returns null
-   *  when it's already acknowledged, by the user's message or an earlier resolution. */
-  async resolveRequest({
-    channelId,
-    sequence,
-    actor,
-  }: {
-    channelId: string;
-    sequence?: number;
-    actor: ChannelActor;
-  }) {
-    return inStateTransaction(this.db, async (db) => {
-      const channel = await requireChannel(db, channelId);
-      const target = sequence ?? channel.requestSequence;
-      if (target === null) return null;
-      const [message] = await db<Pick<ChannelMessageRow, "request">[]>`
-        SELECT request FROM channel_messages
-        WHERE channel_id = ${channelId} AND sequence = ${target}
-      `;
-      if (!message?.request) throw new RefusalError("Resolve a request in this Channel.");
-      const [acknowledged] = await db`
-        SELECT 1 FROM channel_messages
-        WHERE channel_id = ${channelId} AND sequence > ${target} AND (
-          sender_type = 'user' OR (
-            sender_type = 'system'
-            AND json_extract(content, '$.type') = 'request_resolved'
-            AND json_extract(content, '$.sequence') >= ${target}
-          )
-        )
-        LIMIT 1
-      `;
-      if (acknowledged) return null;
-      const change = await appendSystemMessage(db, channelId, {
-        type: "request_resolved",
-        actor,
-        sequence: target,
-      });
-      return recordChannelChange(db, channel, [change]);
     });
   }
 
@@ -791,6 +840,19 @@ async function recordChannelChange<Event extends ChannelEvent>(
 ) {
   const channel = events.reduce(reduceChannel, previous);
   if (
+    events.some(
+      (event) =>
+        event.type === "message" &&
+        (event.message.request === true ||
+          event.message.sender.type === "user" ||
+          (isChannelSystemMessage(event.message) &&
+            event.message.content.type === "request_resolved")),
+    )
+  ) {
+    const requests = (await readPendingRequests(db, channel.id)).get(channel.id) ?? [];
+    channel.requestSequence = requests.at(-1)?.sequence ?? null;
+  }
+  if (
     channel.seenThrough !== previous.seenThrough ||
     channel.requestSequence !== previous.requestSequence ||
     channel.completedSequence !== previous.completedSequence ||
@@ -908,9 +970,13 @@ function appendSystemMessage(db: Bun.SQL, channelId: string, content: ChannelSys
 async function appendMessage(
   db: Bun.SQL,
   channelId: string,
-  build: (
-    position: Pick<ChannelMessage, "sequence" | "timestamp">,
-  ) => Omit<ChannelMessage, "attachments"> & { attachments?: string[] },
+  build: (position: Pick<ChannelMessage, "sequence" | "timestamp">) => Omit<
+    ChannelMessage,
+    "attachments"
+  > & {
+    attachments?: string[];
+    answersRequestSequence?: number | null;
+  },
 ) {
   const now = new Date().toISOString();
   const [channel] = await db<Pick<ChannelRow, "latest_sequence" | "revision">[]>`
@@ -938,6 +1004,8 @@ async function appendMessage(
       typeof message.content === "string" ? message.content : JSON.stringify(message.content),
     attachments: message.attachments?.length ? JSON.stringify(message.attachments) : null,
     request: message.request ? 1 : 0,
+    answering_request_sequence: message.answersRequestSequence ?? null,
+    answer_reference_recorded: message.sender.type === "user" ? 1 : 0,
     replies: message.replies ? JSON.stringify(message.replies) : null,
     action: message.action ?? null,
   };
@@ -956,32 +1024,42 @@ async function changeAgentStatus(
   required: boolean,
   requiredState?: ChannelAgentStatus["state"],
 ) {
-  return inStateTransaction(db, async (transaction) => {
-    const worker = await new WorkerDatabase(transaction).get(agentId, "channel");
-    if (!worker) {
-      if (required) throw new Error("Channel agent not found.");
-      return null;
-    }
-    const metadata = channelAgentMetadataSchema.parse(worker.metadata);
-    if (requiredState && metadata.status?.state !== requiredState) return null;
-    const { wakeCommand } = metadata;
-    const next = status?.state === "waiting" && wakeCommand ? { ...status, wakeCommand } : status;
-    if (Bun.deepEquals(metadata.status, next)) return null;
-    await new WorkerDatabase(transaction).update(worker.sessionId, {
-      metadata: applyPatch(metadata, { status: next ?? null }),
-    });
-    return {
-      channelId: worker.channelId,
-      events: [
-        {
-          type: "status" as const,
-          agentId,
-          status: next,
-          revision: await advanceRevision(transaction, worker.channelId),
-        },
-      ],
-    };
+  return inStateTransaction(db, (transaction) =>
+    changeAgentStatusInTransaction(transaction, agentId, status, required, requiredState),
+  );
+}
+
+async function changeAgentStatusInTransaction(
+  transaction: Bun.SQL,
+  agentId: string,
+  status: ChannelAgentStatus | undefined,
+  required = false,
+  requiredState?: ChannelAgentStatus["state"],
+) {
+  const worker = await new WorkerDatabase(transaction).get(agentId, "channel");
+  if (!worker) {
+    if (required) throw new Error("Channel agent not found.");
+    return null;
+  }
+  const metadata = channelAgentMetadataSchema.parse(worker.metadata);
+  if (requiredState && metadata.status?.state !== requiredState) return null;
+  const { wakeCommand } = metadata;
+  const next = status?.state === "waiting" && wakeCommand ? { ...status, wakeCommand } : status;
+  if (Bun.deepEquals(metadata.status, next)) return null;
+  await new WorkerDatabase(transaction).update(worker.sessionId, {
+    metadata: applyPatch(metadata, { status: next ?? null }),
   });
+  return {
+    channelId: worker.channelId,
+    events: [
+      {
+        type: "status" as const,
+        agentId,
+        status: next,
+        revision: await advanceRevision(transaction, worker.channelId),
+      },
+    ],
+  };
 }
 
 async function getAgent(db: Bun.SQL, agentId: string) {
@@ -996,40 +1074,47 @@ async function readCatalogEntry(
   channel: Channel,
   revision: number,
 ): Promise<StoredChannel> {
-  const request =
-    channel.requestSequence === null
-      ? undefined
-      : (await readPendingRequests(db, channel.id)).get(channel.id);
-  return { ...channel, revision, request: request ?? null };
+  const requests = (await readPendingRequests(db, channel.id)).get(channel.id) ?? [];
+  return { ...channel, revision, request: requests.at(-1) ?? null };
 }
 
 async function readPendingRequests(db: Bun.SQL, channelId?: string) {
-  const where = channelId === undefined ? db`` : db`WHERE channels.id = ${channelId}`;
+  const where = channelId === undefined ? db`` : db`AND question.channel_id = ${channelId}`;
   const rows = await db<ChannelMessageRow[]>`
-    SELECT channel_messages.* FROM channels
-    JOIN channel_messages ON channel_messages.channel_id = channels.id
-      AND channel_messages.sequence = channels.request_sequence
-    ${where}
+    SELECT question.* FROM channel_messages AS question
+    WHERE question.request = 1
+      ${where}
+      AND NOT EXISTS (
+        SELECT 1 FROM channel_messages AS answer
+        WHERE answer.channel_id = question.channel_id
+          AND answer.answering_request_sequence = question.sequence
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM channel_messages AS legacy_answer
+        WHERE legacy_answer.channel_id = question.channel_id
+          AND legacy_answer.sender_type = 'user'
+          AND legacy_answer.answer_reference_recorded = 0
+          AND legacy_answer.sequence > question.sequence
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM channel_messages AS resolution
+        WHERE resolution.channel_id = question.channel_id
+          AND resolution.sender_type = 'system'
+          AND json_extract(resolution.content, '$.type') = 'request_resolved'
+          AND json_extract(resolution.content, '$.requestSequence') = question.sequence
+      )
+    ORDER BY question.channel_id, question.sequence
   `;
-  const requests = new Map<string, ChannelConversationMessage>();
+  const requests = new Map<string, ChannelConversationMessage[]>();
   for (const row of rows) {
     const message = messageFromRow(row, []);
-    if (!isChannelSystemMessage(message)) requests.set(row.channel_id, message);
+    if (!isChannelSystemMessage(message)) {
+      const channelRequests = requests.get(row.channel_id);
+      if (channelRequests) channelRequests.push(message);
+      else requests.set(row.channel_id, [message]);
+    }
   }
   return requests;
-}
-
-/** Request content is retained even when its message has left the snapshot window. */
-async function readRequest(
-  db: Bun.SQL,
-  channelId: string,
-  sequence: number,
-): Promise<ChannelConversationMessage | null> {
-  const rows = await db<ChannelMessageRow[]>`
-    SELECT * FROM channel_messages WHERE channel_id = ${channelId} AND sequence = ${sequence}
-  `;
-  const message = (await hydrateMessages(db, channelId, rows))[0];
-  return message && !isChannelSystemMessage(message) ? message : null;
 }
 
 async function listMessagesBefore(
@@ -1112,6 +1197,8 @@ type ChannelMessageRow = {
   request: number;
   attachments: string | null;
   replies: string | null;
+  answering_request_sequence: number | null;
+  answer_reference_recorded: number;
   action: string | null;
   timestamp: string;
 };
@@ -1262,6 +1349,9 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
     content: row.content,
     ...(row.request ? { request: true as const } : {}),
     ...(row.action ? { action: row.action } : {}),
+    ...(row.answer_reference_recorded
+      ? { answersRequestSequence: row.answering_request_sequence }
+      : {}),
     ...(replies ? { replies } : {}),
     ...(attachments?.length ? { attachments } : {}),
     ...(reactions.length ? { reactions } : {}),

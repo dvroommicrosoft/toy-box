@@ -28,7 +28,7 @@ export function UserMessage({
   return (
     <div className="flex flex-col items-end gap-2">
       {message.content && (
-        <div className="max-w-full @md:max-w-[80%] rounded-lg bg-primary px-3 py-2.5 text-sm text-primary-foreground [&_[data-streamdown=link]]:text-primary-foreground [&_[data-streamdown=inline-code]]:bg-primary-foreground/15">
+        <div className="max-w-full @md:max-w-[80%] rounded-lg bg-primary px-3 py-2.5 text-sm text-primary-foreground [&_[data-streamdown=link]]:text-primary-foreground [&_[data-streamdown=inline-code]]:bg-primary-foreground/15 [&_[data-streamdown=code-block]]:bg-background [&_[data-streamdown=code-block]]:text-foreground">
           {children ?? <Markdown preserveLineBreaks>{message.content}</Markdown>}
         </div>
       )}

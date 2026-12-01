@@ -49,16 +49,15 @@ export type AgentRunEntry = {
   collapsible: boolean;
 };
 
-/** A question the lead flagged stays pending until a later user message or resolution
- *  acknowledges it. */
-export type ChannelRequestState = "pending" | "acknowledged";
+/** A question stays pending until a user answers or its author resolves it. */
+export type ChannelRequestState = "pending" | "resolved";
 
 type RowContext = {
   lead: ChannelAgent;
   members: readonly ChannelAgent[];
   bookmarks: readonly number[];
-  /** Requests up to here are acknowledged: the user's latest message, or the latest resolution. */
-  acknowledgedThrough: number;
+  pendingRequestSequences?: readonly number[];
+  latestUserSequence: number;
 };
 
 /**
@@ -73,12 +72,14 @@ export function transcriptRows(
     lead,
     members,
     bookmarks = [],
+    pendingRequestSequences,
     unreadAfter,
     view = "all",
   }: {
     lead: ChannelAgent;
     members: readonly ChannelAgent[];
     bookmarks?: readonly number[];
+    pendingRequestSequences?: readonly number[];
     /** Where unread messages began on arrival; null or undefined marks none. */
     unreadAfter?: number | null;
     view?: TranscriptView;
@@ -88,13 +89,10 @@ export function transcriptRows(
     lead,
     members,
     bookmarks,
-    acknowledgedThrough: messages.reduce(
-      (latest, message) =>
-        message.sender.type === "user"
-          ? Math.max(latest, message.sequence)
-          : isChannelSystemMessage(message) && message.content.type === "request_resolved"
-            ? Math.max(latest, message.content.sequence)
-            : latest,
+    pendingRequestSequences,
+    latestUserSequence: messages.reduce(
+      (latest, { sender, sequence }) =>
+        sender.type === "user" ? Math.max(latest, sequence) : latest,
       0,
     ),
   };
@@ -192,12 +190,12 @@ function agentRunEntry(
   context: RowContext,
   previous?: AgentRunEntry,
 ): AgentRunEntry {
-  const { lead, members, acknowledgedThrough } = context;
+  const { lead, members, pendingRequestSequences, latestUserSequence } = context;
   const addressee = addresseeOf(message, context);
   const request: ChannelRequestState | undefined = message.request
-    ? message.sequence > acknowledgedThrough
+    ? (pendingRequestSequences?.includes(message.sequence) ?? message.sequence > latestUserSequence)
       ? "pending"
-      : "acknowledged"
+      : "resolved"
     : undefined;
   return {
     message,

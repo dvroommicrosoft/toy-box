@@ -15,6 +15,8 @@ export type WorkspacePagerProps = {
   panes: WorkspacePane[];
   primaryPaneId: string;
   onBack?: () => void;
+  /** Names where the back button returns to. */
+  backLabel?: string;
   resolvePaneClose?: (pane: WorkspacePane) => (() => void) | undefined;
   /**
    * When set (the hyper deck), the pager's toolbar — the dots + the active
@@ -29,6 +31,7 @@ export function WorkspacePager({
   panes,
   primaryPaneId,
   onBack,
+  backLabel = "Sessions",
   resolvePaneClose,
   toolbarSlot,
 }: WorkspacePagerProps) {
@@ -65,10 +68,10 @@ export function WorkspacePager({
           size="sm"
           onClick={onBack}
           onPointerDown={stopDrag}
-          className="shrink-0 gap-2 md:hidden"
+          className="shrink-0 gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Sessions
+          Back to {backLabel}
         </Button>
       )}
       {panes.length > 1 && (

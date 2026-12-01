@@ -24,12 +24,15 @@ export function publishChannelNotification(channel: Channel, message: ChannelMes
   const kind: ChannelNotificationKind | undefined = isChannelSystemMessage(message)
     ? message.content.type === "tasks_completed"
       ? "completion"
-      : undefined
+      : message.content.type === "agent_turn_failed"
+        ? "error"
+        : undefined
     : message.request
       ? "request"
       : undefined;
   if (!kind) return;
-  void publish(`${kind}s`, async () => {
+  const topic = kind === "error" ? "completions" : `${kind}s`;
+  void publish(topic, async () => {
     // TODO: replace this wait with client presence reporting.
     await Bun.sleep(3000);
     const channels = new ChannelDatabase(await getStateDatabase());

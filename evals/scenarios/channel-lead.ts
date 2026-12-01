@@ -136,7 +136,7 @@ export default {
     {
       id: "M2",
       content: "One notes.json file.",
-      trigger: ({ state }) => (state.request ? "request open" : "first rest"),
+      trigger: ({ state }) => (state.requests.length ? "request open" : "first rest"),
     },
     {
       id: "M3",

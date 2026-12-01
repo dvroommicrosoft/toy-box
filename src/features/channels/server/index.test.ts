@@ -18,6 +18,7 @@ import { machineFile, workspaceFileId } from "@files/model";
 import type { Worker } from "@workers/model";
 import { createFileServeUrl } from "@files/model/paths";
 import { reduceChannelState } from "@channels/model/reducer";
+import { createInitialSessionState } from "@sessions/model/reducer";
 import { openTestDatabase } from "@/server/testFixtures";
 import { getServer } from "@workspace/server/installation";
 import { servePeer, setPeers, toyBoxServer } from "@workspace/server/testFixtures";
@@ -30,6 +31,7 @@ const runtime = {
   createSession: mock<typeof realRuntime.createSession>(),
   deliverSessionMessage: mock<typeof realRuntime.deliverSessionMessage>(),
   deleteSession: mock<typeof realRuntime.deleteSession>(),
+  getSessionSnapshot: mock<typeof realRuntime.getSessionSnapshot>(),
 };
 mock.module("@sessions/server/runtime", () => ({ ...realRuntime, ...runtime }));
 afterAll(() => {
@@ -58,7 +60,7 @@ const {
   postChannelMessage,
   readChannel,
   removeChannelMember,
-  resolveChannelRequest,
+  resolveChannelRequestForUser,
   runChannelRoutine,
   setChannelAgentStatus,
   setChannelMessageReaction,
@@ -83,6 +85,7 @@ beforeEach(() => {
   runtime.createSession.mockReset().mockResolvedValue(started);
   runtime.deliverSessionMessage.mockReset().mockResolvedValue(started);
   runtime.deleteSession.mockReset().mockResolvedValue();
+  runtime.getSessionSnapshot.mockReset().mockResolvedValue(createInitialSessionState());
 });
 
 const PNG_BASE64 =
@@ -109,13 +112,14 @@ async function invokeTool(
   sessionId = "coordinator",
   agentOnly = false,
   directory = tmpdir(),
+  leadOnly = false,
 ) {
-  const tool = [
-    ...(agentOnly ? [] : channelTools),
-    createChannelMembersTool,
-    ...channelMemberTools,
-    ...channelLeadTools,
-  ].find((tool) => tool.name === name) as Tool | undefined;
+  const sessionTools = leadOnly
+    ? [...channelLeadTools, ...channelMemberTools]
+    : [...channelMemberTools, ...channelLeadTools];
+  const tool = [...(agentOnly ? [] : channelTools), createChannelMembersTool, ...sessionTools].find(
+    (tool) => tool.name === name,
+  ) as Tool | undefined;
   if (!tool) throw new Error(`Tool not found: ${name}`);
   const result = await tool.handler(tool.parameters?.parse(input) ?? input, {
     sessionId,
@@ -359,6 +363,81 @@ test("an Agent attaches files relative to the directory its provider runs in", a
 
   expect((await channels.listMessagesAfter(channel.id)).at(-1)).toMatchObject({
     attachments: [{ name: "shot.png", mimeType: "image/png" }],
+  });
+});
+
+test("a request message returns its sequence as the request id and answers carry that reference", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Questions", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+
+  const question = await invokeTool(
+    "send_channel_message",
+    { content: "Which direction?", request: true },
+    channel.id,
+    true,
+    tmpdir(),
+    true,
+  );
+  expect(question).toEqual({ sequence: 1, requestId: 1 });
+  expect((await invokeTool("read_channel", {}, channel.id, true)).requests).toMatchObject([
+    { requestId: question.requestId, content: "Which direction?" },
+  ]);
+
+  await channels.appendMessage({
+    id: "answer",
+    channelId: channel.id,
+    sender: { type: "user" },
+    content: "East.",
+    answersRequestSequence: question.requestId,
+  });
+  const read = await invokeTool("read_channel", {}, channel.id, true);
+  expect(read.messages.at(-1)).toMatchObject({
+    sequence: 2,
+    answersRequestSequence: question.requestId,
+  });
+});
+
+test("resolve_question records the caller and reason, and removes only its open request", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Questions", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+  onTestFinished(() => releaseChannelEvents(channel.id));
+
+  const question = await invokeTool(
+    "send_channel_message",
+    { content: "Which direction?", request: true },
+    channel.id,
+    true,
+    tmpdir(),
+    true,
+  );
+  await expect(
+    invokeTool(
+      "resolve_question",
+      { requestId: question.requestId, reason: "Other input answered it." },
+      member.id,
+      true,
+    ),
+  ).rejects.toThrow("You can only resolve a request you created.");
+
+  expect(
+    await invokeTool(
+      "resolve_question",
+      { requestId: question.requestId, reason: "Answered in the review." },
+      channel.id,
+      true,
+    ),
+  ).toEqual({ requestId: question.requestId });
+  const read = await invokeTool("read_channel", {}, channel.id, true);
+  expect(read.requests).toEqual([]);
+  expect(read.messages.at(-1)).toMatchObject({
+    content: {
+      type: "request_resolved",
+      actor: "@lead",
+      requestSequence: question.requestId,
+      reason: "Answered in the review.",
+    },
   });
 });
 
@@ -652,6 +731,7 @@ test("agents receive full context until their read cursor advances, whatever det
     agents: [],
     messages: [],
     hasMore: false,
+    requests: [],
   });
 });
 
@@ -746,7 +826,13 @@ test("compact reads scope tasks and live statuses without losing idle authors or
   onTestFinished(() => deleteSessionActivity(builder.id));
 
   const compact = await invokeTool("read_channel", {}, builder.id, true);
-  expect(Object.keys(compact).sort()).toEqual(["agents", "hasMore", "messages", "unfinishedTasks"]);
+  expect(Object.keys(compact).sort()).toEqual([
+    "agents",
+    "hasMore",
+    "messages",
+    "requests",
+    "unfinishedTasks",
+  ]);
   expect(compact.unfinishedTasks).toEqual([
     { ...tasks[1], elapsedMinutes: 12, children: [{ ...mine, elapsedMinutes: 12 }] },
   ]);
@@ -780,6 +866,7 @@ test("compact reads scope tasks and live statuses without losing idle authors or
     tasks: readTasks,
     messages: [],
     hasMore: false,
+    requests: [],
   });
 });
 
@@ -820,32 +907,24 @@ test("compact and full reads share paging and keep agent attachments as paths", 
   expect((await invokeTool("read_channel", {}, member.id, true)).messages).toEqual([]);
 });
 
-test("the lead's resolve_request is silent, and the user's resolution wakes the lead", async () => {
+test("the user's resolution wakes the lead once", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Resolve", ...CHANNEL_DEFAULTS });
   const deliver = runtime.deliverSessionMessage;
-  const ask = (id: string) =>
-    postChannelMessage(
-      { id, channelId: channel.id, content: "Long report.", action: "Approve the release?" },
-      { type: "agent", agentId: channel.id },
-    );
-
-  await ask("first");
-  expect(await invokeTool("resolve_request", {}, channel.id, true)).toBe("Done");
-  expect((await channels.getChannel(channel.id))?.requestSequence).toBeNull();
-  expect(deliver).not.toHaveBeenCalled();
-  await expect(invokeTool("resolve_request", {}, channel.id, true)).rejects.toThrow(
-    "No pending request to resolve.",
+  const asked = await postChannelMessage(
+    { id: "asked", channelId: channel.id, content: "Long report.", action: "Approve the release?" },
+    { type: "agent", agentId: channel.id },
   );
+  const resolve = () =>
+    resolveChannelRequestForUser({ channelId: channel.id, requestId: asked.sequence });
 
-  const second = await ask("second");
-  expect(await resolveChannelRequest(channel.id, second.sequence, { type: "user" })).toBe(true);
+  await resolve();
   expect((await channels.getChannel(channel.id))?.requestSequence).toBeNull();
   expect(deliver).toHaveBeenCalledWith(channel.id, {
     systemMessage: { type: "channel_message", senderName: "the user" },
     immediate: true,
   });
-  expect(await resolveChannelRequest(channel.id, second.sequence, { type: "user" })).toBe(false);
+  await resolve();
   expect(deliver).toHaveBeenCalledTimes(1);
 });
 
@@ -1159,6 +1238,52 @@ test("session completion and startup clear working status, preserving waits and 
   });
   expect((await channels.getAgent(waiting.id))?.status).toEqual(wait);
   expect(events.every(({ type }) => type === "status")).toBe(true);
+});
+
+test("a failed channel turn publishes its full error and retains a short status until the next run", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Refusal", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "refused", "Refused"));
+  const error = "Provider refusal details ".repeat(8);
+  runtime.getSessionSnapshot.mockResolvedValue(
+    createInitialSessionState({ messages: [{ role: "assistant", content: "", error }] }),
+  );
+  await setChannelAgentStatus(member.id, { status: "Working" });
+
+  const events: ChannelEvent[] = [];
+  onTestFinished(subscribeChannelEvents(channel.id, (event) => events.push(event)));
+  onTestFinished(await startChannels());
+  onTestFinished(() => deleteSessionActivity(member.id));
+  setSessionActivity(member.id, "unread");
+  await waitFor(() =>
+    events.some(
+      (event) =>
+        event.type === "message" &&
+        event.message.sender.type === "system" &&
+        typeof event.message.content !== "string" &&
+        event.message.content.type === "agent_turn_failed",
+    ),
+  );
+
+  expect((await channels.getAgent(member.id))?.status).toEqual({
+    state: "error",
+    text: error.trim().slice(0, 100).trim(),
+  });
+  expect((await channels.listMessagesAfter(channel.id)).at(-1)?.content).toEqual({
+    type: "agent_turn_failed",
+    actor: { type: "agent", agentId: member.id },
+    error: error.trim(),
+  });
+  expect(await channels.appendAgentTurnFailure(channel.id, member.id, error)).toBeNull();
+
+  const cleared = Promise.withResolvers<void>();
+  const unsubscribe = subscribeChannelEvents(channel.id, (event) => {
+    if (event.type === "status" && event.agentId === member.id && !event.status) cleared.resolve();
+  });
+  setSessionActivity(member.id, "running");
+  await cleared.promise;
+  unsubscribe();
+  expect((await channels.getAgent(member.id))?.status).toBeUndefined();
 });
 
 function spyOnDelivery() {

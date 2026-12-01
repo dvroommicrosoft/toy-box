@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate, useRouterState, ClientOnly } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createIsomorphicFn } from "@tanstack/react-start";
 import { useState, useEffect, useDeferredValue, lazy, Suspense, type ReactNode } from "react";
 import { useSessions } from "@sessions/useSessions";
 import { useHyperSession } from "@workspace/hooks/layout/useHyperSession";
@@ -30,8 +29,11 @@ import { createSessionPane } from "@sessions/model/panes";
 import { useEditorAutoFocus } from "@sessions/useEditorAutoFocus";
 import { createAppPane } from "@apps/model";
 import { INBOX_PANE } from "@inbox/model";
-import { readWorkspaceLayout } from "@workspace/model/config/layoutPrefs";
-import { LayoutPrefsProvider, useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
+import {
+  LayoutPrefsProvider,
+  loadWorkspaceLayout,
+  useLayoutPref,
+} from "@workspace/hooks/layout/layoutPrefs";
 import {
   filterSessionList,
   type SessionFilters,
@@ -50,20 +52,13 @@ const Terminal = lazy(() =>
 export const Route = createFileRoute("/")({
   // Each root pane kind declares its URL key, so the workspace URL is just the panes it opens.
   validateSearch: (search: Record<string, unknown>) => serializeRootPanes(parseRootPanes(search)),
-  loader: async () => readWorkspaceLayout(await readCookieHeader()),
+  loader: loadWorkspaceLayout,
   component: () => (
     <LayoutPrefsProvider initialLayout={Route.useLoaderData()}>
       <WorkspacePage />
     </LayoutPrefsProvider>
   ),
 });
-
-const readCookieHeader = createIsomorphicFn()
-  .client(() => document.cookie)
-  .server(async () => {
-    const { getRequestHeader } = await import("@tanstack/react-start/server");
-    return getRequestHeader("cookie") ?? getRequestHeader("Cookie");
-  });
 
 function WorkspacePage() {
   const navigate = useNavigate();

@@ -86,9 +86,10 @@ Run `bun run check` (format, lint, and typecheck) and `bun run test`, and fix wh
 
 When several agents share this working tree, as in a Toy Box channel:
 
-- Only the user commits and decides when to restart the server on port 3100. When they ask you to restart it, run `bun run restart` and end your turn; the restart waits for that. Leave git alone, and edit only your area's files that no one else is editing.
-- **Fast lane.** A change that stays in your area, needs no plan, and doesn't remove or rename an export goes straight into the tree. If it needs dogfooding, use 3100. It's reviewed after it lands.
+- The coordinator commits verified work on `main`, which deploys it; other agents leave git alone. Only the user asks for a manual restart of the server on port 3100. When they do, run `bun run restart` and end your turn; the restart waits for that. Edit only your area's files that no one else is editing.
+- 3100 serves the current release, not this working tree, so an edit here can't break it. Each commit or merge on `main` runs `bun run deploy` in the background (logging to `/tmp/toy-box-deploy.log`): it checks the commit out under `~/.toy-box-releases`, runs `bun run check` and `bun run test` there, and only if they pass makes it current and restarts 3100. Dogfood working-tree changes on another port with an isolated HOME, such as `HOME=$(mktemp -d) bun --bun vite dev --port 3101`.
+- **Fast lane.** A change that stays in your area, needs no plan, and doesn't remove or rename an export goes straight into the tree. It's reviewed after it lands.
 - **Full lane.** Everything else is planned in the channel and cleared by a design review and each affected owner before it lands. A change that overlaps another, removes or renames an export, or could break the server is built in a scratch copy, measured there with `bun run domain diff <shared tree>`, applied in one write, and dogfooded on an isolated HOME. A change to process state lands with a 3100 restart.
 - Stay focused. Diagnose a bug found along the way and log it in the channel's findings artifact instead of fixing it, unless the change can't ship without it.
 - Report evidence, not claims: `bun run domain diff` for the change's size, contracts (subsystem contracts included), nouns, and verbs, plus before-and-after request and event counts for a hot path it touches and the entry bundle size when client definitions change.
-- Run the tests for the features you touched instead of the full suite. Before the user commits, the coordinator runs the full suite and reads the whole diff once.
+- Run the tests for the features you touched instead of the full suite. Before committing, the coordinator runs the full suite and reads the whole diff once.

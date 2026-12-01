@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { index, physical, rootRoute } from "@tanstack/virtual-file-routes";
+import { index, physical, rootRoute, route } from "@tanstack/virtual-file-routes";
 
 // The router generator evaluates this file at dev and build time to write
 // routeTree.gen.ts, so it reads the source tree rather than shipping in the app.
@@ -12,6 +12,7 @@ const featuresWithRoutes = readdirSync(features).filter(
 
 export default rootRoute("__root.tsx", [
   index("index.tsx"),
+  route("/embed/channels", "embed/channels.tsx"),
   physical("/api", "api"),
   ...featuresWithRoutes.map((feature) => physical("/api", `../../${feature}/routes`)),
 ]);

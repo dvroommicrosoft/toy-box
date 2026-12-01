@@ -37,8 +37,15 @@ export function ChannelTranscript({
   handleRef: RefObject<ChannelTranscriptHandle | null>;
   onLoadPrevious: (throughSequence?: number) => Promise<void>;
 }) {
-  const { lead, members, bookmarks } = useChannelPane();
-  const rows = transcriptRows(messages, { lead, members, bookmarks, unreadAfter, view });
+  const { lead, members, bookmarks, requests } = useChannelPane();
+  const rows = transcriptRows(messages, {
+    lead,
+    members,
+    bookmarks,
+    pendingRequestSequences: requests.map(({ sequence }) => sequence),
+    unreadAfter,
+    view,
+  });
   const {
     scrollRef,
     containerRef,

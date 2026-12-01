@@ -64,7 +64,7 @@ export type Channel = {
   preview?: Preview;
   latestSequence: number;
   seenThrough: number;
-  /** Transcript-derived: reading acknowledges completed tasks; user replies acknowledge requests. */
+  /** Transcript-derived: reading acknowledges completed tasks; request replies acknowledge requests. */
   completedSequence: number | null;
   requestSequence: number | null;
   updatedAt: string;
@@ -183,6 +183,12 @@ export const channelAgentStatusSchema = z.discriminatedUnion("state", [
       wakeAt: z.iso.datetime().optional(),
       /** The running wake command whose exit wakes this agent. */
       wakeCommand: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal("error"),
+      text: channelStatusTextSchema,
     })
     .strict(),
 ]);
@@ -407,16 +413,23 @@ export const channelSystemMessageContentSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
-      type: z.literal("request_resolved"),
-      actor: channelActorSchema,
-      // Resolves this request and every earlier one, as a user's message would.
-      sequence: z.number().int().positive(),
+      type: z.enum(["routine_scheduled", "routine_edited", "routine_deleted"]),
+      routine: channelRoutineSchema,
     })
     .strict(),
   z
     .object({
-      type: z.enum(["routine_scheduled", "routine_edited", "routine_deleted"]),
-      routine: channelRoutineSchema,
+      type: z.literal("request_resolved"),
+      actor: channelActorSchema,
+      requestSequence: z.number().int().positive(),
+      reason: z.string().max(280).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("agent_turn_failed"),
+      actor: channelActorSchema,
+      error: z.string().trim().min(1),
     })
     .strict(),
 ]);
@@ -431,10 +444,12 @@ type ChannelMessageBase = {
 export type ChannelConversationMessage = ChannelMessageBase & {
   sender: ChannelActor;
   content: string;
-  /** The lead asks for the user's response; a later user message or resolution acknowledges it. */
+  /** The lead asks for a user response until a user answers or someone resolves this sequence. */
   request?: true;
   /** What a request needs the user to do, shown apart from the body so truncation never hides it. */
   action?: string;
+  /** The request this user message answers; null means it was explicitly sent without an answer. */
+  answersRequestSequence?: number | null;
   /** Suggested answers to a request, which the user can post with one click. */
   replies?: string[];
   attachments?: AttachmentReference[];
@@ -465,8 +480,8 @@ export type ChannelState = {
   lead: ChannelLead;
   members: ChannelMember[];
   messages: ChannelMessage[];
-  /** The newest unanswered public request, including one outside the message window. */
-  request: ChannelConversationMessage | null;
+  /** All unresolved public requests, oldest first, including those outside the message window. */
+  requests: ChannelConversationMessage[];
   /** The sequences of messages the user bookmarked, in order; private to the user. */
   bookmarks: number[];
   /** Oldest first. */
@@ -565,11 +580,30 @@ export const postChannelMessageInputSchema = z
     channelId: durableIdSchema,
     content: channelMessageTextSchema,
     attachments: attachmentsSchema.optional(),
+    answersRequestSequence: z.number().int().positive().optional(),
   })
   .strict()
   .refine(({ content, attachments }) => content.length > 0 || (attachments?.length ?? 0) > 0, {
     message: "A message or attachment is required",
   });
+
+export const resolveChannelRequestInputSchema = z
+  .object({
+    requestId: z.number().int().positive().describe("The request message's sequence."),
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .max(280)
+      .optional()
+      .describe("A short reason for resolving this request."),
+  })
+  .strict();
+
+/** The user resolves any open request in a Channel without replying. */
+export const resolveUserChannelRequestInputSchema = resolveChannelRequestInputSchema.extend({
+  channelId: durableIdSchema,
+});
 
 export const markChannelReadInputSchema = z
   .object({
@@ -586,18 +620,12 @@ export const bookmarkChannelMessageInputSchema = z
   })
   .strict();
 
-export const resolveChannelRequestInputSchema = z
-  .object({
-    channelId: durableIdSchema,
-    sequence: z.number().int().positive(),
-  })
-  .strict();
-
 export type BookmarkChannelMessageInput = z.output<typeof bookmarkChannelMessageInputSchema>;
 export type CreateChannelInput = z.output<typeof createChannelInputSchema>;
 export type EditChannelInput = z.output<typeof editChannelInputSchema>;
 export type PostChannelMessageInput = z.output<typeof postChannelMessageInputSchema>;
 export type ResolveChannelRequestInput = z.output<typeof resolveChannelRequestInputSchema>;
+export type ResolveUserChannelRequestInput = z.output<typeof resolveUserChannelRequestInputSchema>;
 export type UpdateChannelInput = z.output<typeof updateChannelInputSchema>;
 
 type ChannelReadPosition = Pick<Channel, "latestSequence" | "seenThrough">;

@@ -53,10 +53,17 @@ test("a lead's action carries replies, and members cannot attach one", () => {
   expect(sendMember?.parameters?.parse(asked)).toEqual({ content: "Long report…" });
 });
 
-test("only the lead can resolve a request", () => {
-  const names = (tools: readonly { name: string }[]) => tools.map(({ name }) => name);
-  expect(names(channelLeadTools)).toContain("resolve_request");
-  expect(names(channelMemberTools)).not.toContain("resolve_request");
+test("lead and member agents can resolve their own requests", () => {
+  for (const tools of [channelLeadTools, channelMemberTools]) {
+    const resolveQuestion = tools.find(({ name }) => name === "resolve_question");
+    expect(resolveQuestion?.parameters?.parse({ requestId: 12 })).toEqual({ requestId: 12 });
+    expect(
+      resolveQuestion?.parameters?.parse({ requestId: 12, reason: "Answered in a review." }),
+    ).toEqual({ requestId: 12, reason: "Answered in a review." });
+    expect(resolveQuestion?.parameters?.safeParse({ requestId: 12, extra: true }).success).toBe(
+      false,
+    );
+  }
 });
 
 test.each(["lead", "member"] as const)(

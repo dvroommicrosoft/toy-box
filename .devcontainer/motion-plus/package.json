@@ -1,0 +1,8 @@
+{
+  "name": "@motionplus/core",
+  "version": "3.0.0",
+  "type": "module",
+  "exports": {
+    "./react": "./react/index.js"
+  }
+}

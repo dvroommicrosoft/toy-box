@@ -11,6 +11,7 @@ import type {
   FileUpdateChange,
   ThreadItem,
   ThreadTokenUsage,
+  Turn,
   TurnPlanStep,
 } from "./protocol";
 import type { RpcNotification } from "./protocol/transport";
@@ -22,6 +23,32 @@ function itemEvent(item: ThreadItem, method = "item/completed"): RpcNotification
 function reduce(events: SessionEvent[]) {
   return events.reduce(applySessionEvent, createInitialSessionState());
 }
+
+test("a policy-blocked Codex turn ends with a canonical refusal error", () => {
+  const turn: Turn = {
+    id: "turn",
+    rootTurnId: null,
+    items: [],
+    itemsView: "full",
+    status: "failed",
+    error: {
+      message: "The request was blocked.",
+      codexErrorInfo: "misalignmentPolicyViolation",
+      additionalDetails: null,
+      misalignment: null,
+    },
+    startedAt: null,
+    completedAt: null,
+    durationMs: null,
+  };
+
+  expect(
+    createCodexProjector("native")({
+      method: "turn/completed",
+      params: { threadId: "native", turn },
+    }),
+  ).toEqual([{ type: "end", reason: "error", error: "The request was blocked." }]);
+});
 
 test("native Toy Box tools keep their friendly identity and result live and after replay", () => {
   const item: ThreadItem = {

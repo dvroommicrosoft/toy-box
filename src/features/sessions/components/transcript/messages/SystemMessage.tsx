@@ -41,6 +41,11 @@ export function SystemMessage({ message }: { message: SystemMessageValue }) {
           {systemMessage.content}
         </Markdown>
       )}
+      {systemMessage.type === "channel_push_event" && (
+        <Markdown preserveLineBreaks className="mt-2 min-w-0 break-words text-sm">
+          {systemMessage.content}
+        </Markdown>
+      )}
     </SystemMessageCard>
   );
 }

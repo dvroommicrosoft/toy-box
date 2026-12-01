@@ -11,18 +11,65 @@ export type ComposerSelection = {
   /** The run after one character of left context ("" at the start), so triggers can test boundaries. */
   text: string;
   caret: number;
-  replace: (from: number, to: number, text: string) => boolean;
+  replace: (from: number, to: number, text: string, caretOffset?: number) => boolean;
 };
 
 const REFERENCE = "data-composer-reference";
 const CARET = "data-composer-caret";
+const CODE = "data-composer-code";
 const nativeCommands = new WeakSet<HTMLElement>();
+
+export function isNativeComposerCommand(root: HTMLElement): boolean {
+  return nativeCommands.has(root);
+}
+
+export function isInsideComposerCodeFence(value: string): boolean {
+  let inside = false;
+  for (const line of value.split("\n")) {
+    if (line.startsWith("```")) inside = !inside;
+  }
+  return inside;
+}
+
+export function shouldOpenComposerCodeFenceBeforeInsert(valueBeforeCaret: string): boolean {
+  const lineStart = valueBeforeCaret.lastIndexOf("\n") + 1;
+  return (
+    valueBeforeCaret.slice(lineStart) === "``" &&
+    !isInsideComposerCodeFence(valueBeforeCaret.slice(0, -2))
+  );
+}
+
+function composerCodeRanges(value: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  let open: number | undefined;
+  let offset = 0;
+  const lines = value.split("\n");
+  for (const [index, line] of lines.entries()) {
+    const length = line.length + Number(index < lines.length - 1);
+    if (line.startsWith("```")) {
+      if (open === undefined) open = offset;
+      else {
+        ranges.push([open, offset + length]);
+        open = undefined;
+      }
+    }
+    offset += length;
+  }
+  if (open !== undefined) ranges.push([open, value.length]);
+  return ranges;
+}
 
 function referenceEnd(reference: Element): Element {
   const next = reference.nextSibling;
   return next instanceof Element && next.hasAttribute(CARET) && next.matches(":empty")
     ? next
     : reference;
+}
+
+function childIndex(node: Node): number {
+  let index = 0;
+  for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) index++;
+  return index;
 }
 
 /** A ready native surface must be focused synchronously, including on mobile. */
@@ -70,27 +117,43 @@ export function composerContents(
   trailingBreak = true,
 ): DocumentFragment {
   const fragment = document.createDocumentFragment();
-  function append(text: string) {
+  const codeRanges = composerCodeRanges(value);
+  function append(text: string, start: number) {
+    let offset = start;
     text.split("\n").forEach((line, index) => {
-      if (index) fragment.append(document.createElement("br"));
-      if (line) fragment.append(document.createTextNode(line));
+      if (index) {
+        fragment.append(document.createElement("br"));
+        offset++;
+      }
+      if (line) {
+        const code = codeRanges.some(([from, to]) => offset >= from && offset < to);
+        const node = document.createTextNode(line);
+        if (code) {
+          const span = document.createElement("span");
+          span.setAttribute(CODE, "");
+          span.className = "bg-muted/70 font-mono text-foreground";
+          span.append(node);
+          fragment.append(span);
+        } else fragment.append(node);
+        offset += line.length;
+      }
     });
   }
   // References without a pill stay in the text around them.
-  let text = "";
+  let offset = 0;
   for (const segment of splitReferences(value)) {
     if (typeof segment === "string") {
-      text += segment;
+      append(segment, offset);
+      offset += segment.length;
       continue;
     }
     const source = value.slice(segment.from, segment.to);
     const pill = references(segment);
     if (!pill) {
-      text += source;
+      append(source, offset);
+      offset += source.length;
       continue;
     }
-    append(text);
-    text = "";
     const span = document.createElement("span");
     span.contentEditable = "false";
     span.setAttribute(REFERENCE, source);
@@ -99,8 +162,8 @@ export function composerContents(
     span.className = pill.className;
     span.setAttribute("aria-label", pill.title);
     fragment.append(span);
+    offset += source.length;
   }
-  append(text);
   // Native editing needs a final, non-content BR to display an empty last line.
   if (trailingBreak && value.endsWith("\n")) fragment.append(document.createElement("br"));
   return fragment;
@@ -119,7 +182,7 @@ export function composerValue(root: Node, includeTrailingBreak = false): string 
         return next || includeTrailingBreak ? "\n" : "";
       }
       const line = index > 0 && ["DIV", "P"].includes(node.nodeName) ? "\n" : "";
-      return line + composerValue(node, includeTrailingBreak);
+      return line + composerValue(node, includeTrailingBreak || node.nextSibling !== null);
     })
     .join("");
 }
@@ -129,6 +192,57 @@ function prefixValue(root: HTMLElement, node: Node, offset: number): string {
   range.selectNodeContents(root);
   range.setEnd(node, offset);
   return composerValue(range.cloneContents(), true);
+}
+
+export function composerTextBefore(root: HTMLElement, range: Range): string {
+  return prefixValue(root, range.startContainer, range.startOffset);
+}
+
+export function composerTextAfter(root: HTMLElement, range: Range): string {
+  return composerValue(root).slice(composerTextBefore(root, range).length);
+}
+
+export function selectComposerOffset(root: HTMLElement, offset: number): void {
+  let position = 0;
+  function point(node: Node): [Node, number] | undefined {
+    if (node.nodeType === 3) {
+      const length = node.textContent?.length ?? 0;
+      if (offset <= position + length) return [node, offset - position];
+      position += length;
+      return;
+    }
+    if (node instanceof Element && node.hasAttribute(REFERENCE)) {
+      const length = (node.getAttribute(REFERENCE) ?? "").length;
+      if (offset <= position) return [node.parentNode!, childIndex(node)];
+      if (offset < position + length) return [node.parentNode!, childIndex(node)];
+      position += length;
+      if (offset === position) return [node.parentNode!, childIndex(node) + 1];
+      return;
+    }
+    if (node.nodeName === "BR") {
+      const parent = node.parentNode!;
+      const index = childIndex(node);
+      if (offset === position) return [parent, index];
+      position++;
+      if (offset === position) return [parent, index + 1];
+      return;
+    }
+    for (const [index, child] of [...node.childNodes].entries()) {
+      if (index > 0 && child instanceof Element && ["DIV", "P"].includes(child.nodeName)) {
+        if (offset === position) return [node, index];
+        position++;
+      }
+      const found = point(child);
+      if (found) return found;
+    }
+    if (offset === position) return [node, node.childNodes.length];
+  }
+  const found = point(root);
+  if (!found) return;
+  const range = root.ownerDocument.createRange();
+  range.setStart(...found);
+  range.collapse(true);
+  selectComposerRange(root, range);
 }
 
 /** The selected range, widened to whole references. */
@@ -231,6 +345,8 @@ export function insertComposerText(
   range: Range,
   text: string,
   references: ComposerReferences,
+  caretOffset?: number,
+  code = false,
 ): boolean {
   if (
     nativeCommands.has(root) ||
@@ -238,6 +354,36 @@ export function insertComposerText(
     !root.contains(range.commonAncestorContainer)
   )
     return false;
+  const command = range.startContainer;
+  const codeSpan = (command instanceof Element ? command : command.parentElement)?.closest(
+    `[${CODE}]`,
+  );
+  if (
+    code &&
+    text &&
+    !text.includes("\n") &&
+    range.collapsed &&
+    codeSpan &&
+    root.contains(codeSpan)
+  ) {
+    root.focus();
+    if (root.ownerDocument.activeElement !== root) return false;
+    prepareComposerEdit(root, range);
+    nativeCommands.add(root);
+    try {
+      return root.ownerDocument.execCommand("insertText", false, text);
+    } catch (error) {
+      console.error("Native composer edit failed:", error);
+      return false;
+    } finally {
+      nativeCommands.delete(root);
+      prepareComposer(root);
+    }
+  }
+  const prefixLength =
+    caretOffset === undefined
+      ? undefined
+      : prefixValue(root, range.startContainer, range.startOffset).length;
   root.focus();
   if (root.ownerDocument.activeElement !== root) return false;
   prepareComposerEdit(root, range);
@@ -245,26 +391,39 @@ export function insertComposerText(
   tail.selectNodeContents(root);
   tail.setStart(range.endContainer, range.endOffset);
   const container = root.ownerDocument.createElement("div");
-  container.append(
-    composerContents(root.ownerDocument, text, references, !composerValue(tail.cloneContents())),
+  const contents = composerContents(
+    root.ownerDocument,
+    text,
+    references,
+    !composerValue(tail.cloneContents()),
   );
+  if (code && text) {
+    const span = root.ownerDocument.createElement("span");
+    span.setAttribute(CODE, "");
+    span.className = "bg-muted/70 font-mono text-foreground";
+    span.append(contents);
+    container.append(span);
+  } else container.append(contents);
   // WebKit's undo duplicates spans inserted as non-editable; restore atomicity after the command.
   for (const reference of container.querySelectorAll(`[${REFERENCE}]`))
     reference.removeAttribute("contenteditable");
   nativeCommands.add(root);
+  let applied = false;
   try {
-    return root.ownerDocument.execCommand(
+    applied = root.ownerDocument.execCommand(
       text ? "insertHTML" : "delete",
       false,
       container.innerHTML,
     );
   } catch (error) {
     console.error("Native composer edit failed:", error);
-    return false;
   } finally {
     nativeCommands.delete(root);
     prepareComposer(root);
   }
+  if (applied && prefixLength !== undefined && caretOffset !== undefined)
+    selectComposerOffset(root, prefixLength + caretOffset);
+  return applied;
 }
 
 export function selectedComposerText(root: HTMLElement, range: Range): string {
@@ -277,7 +436,7 @@ export function selectedComposerText(root: HTMLElement, range: Range): string {
 /** A completion edits a native text run, never a projected document or a reference's label. */
 export function composerSelection(
   root: HTMLElement,
-  insert: (range: Range, text: string) => boolean,
+  insert: (range: Range, text: string, caretOffset?: number) => boolean,
 ): ComposerSelection | undefined {
   const range = selectedComposerRange(root);
   if (!range?.collapsed || root.ownerDocument.activeElement !== root) return;
@@ -318,12 +477,12 @@ export function composerSelection(
     key: first,
     text,
     caret: caret + prefix.length,
-    replace(from, to, value) {
+    replace(from, to, value, caretOffset) {
       if (from < prefix.length || !nodes.every((node) => root.contains(node))) return false;
       const replacement = root.ownerDocument.createRange();
       replacement.setStart(...point(from));
       replacement.setEnd(...point(to));
-      return insert(replacement, value);
+      return insert(replacement, value, caretOffset);
     },
   };
 }

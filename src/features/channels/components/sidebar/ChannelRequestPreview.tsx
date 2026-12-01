@@ -24,8 +24,9 @@ export function ChannelRequestPreview({
 }) {
   const { mutate: post } = useMutation(channelMutations.post());
   const { mutate: resolveRequest } = useMutation(channelMutations.resolveRequest());
-  const reply = (content: string) => post({ channelId, id: generateUUID(), content });
-  const resolve = () => resolveRequest({ channelId, sequence: request.sequence });
+  const reply = (content: string) =>
+    post({ channelId, id: generateUUID(), content, answersRequestSequence: request.sequence });
+  const resolve = () => resolveRequest({ channelId, requestId: request.sequence });
 
   return (
     <PreviewCard>

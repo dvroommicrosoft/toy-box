@@ -1,7 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
+import {
+  HeadContent,
+  Outlet,
+  Scripts,
+  createRootRouteWithContext,
+  useRouter,
+} from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useEffect } from "react";
 import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { preloadWorkspace } from "@workspace/sync";
@@ -65,6 +71,8 @@ function RootDocument({ children }: { children: ReactNode }) {
     "--accent": accentColor,
   };
 
+  useReportLocationToEmbedder();
+
   // Motion+ uses full motion elements, which are incompatible with LazyMotion strict mode.
   return (
     <html lang="en" style={style}>
@@ -84,3 +92,29 @@ function RootDocument({ children }: { children: ReactNode }) {
     </html>
   );
 }
+
+/** Framed by another app, such as Guild's agent panel, tells it every URL this page shows. */
+function useReportLocationToEmbedder() {
+  const router = useRouter();
+  useEffect(() => {
+    if (window.parent === window) return;
+    const report = () => {
+      if (location.href === reportedHref) return;
+      reportedHref = location.href;
+      window.parent.postMessage({ type: "guild:agent-location", href: location.href }, "*");
+    };
+    // History notifies before it commits the URL, so report once it has.
+    const reportCommitted = () => setTimeout(report);
+    report();
+    const unsubscribe = router.history.subscribe(reportCommitted);
+    window.addEventListener("hashchange", report);
+    window.addEventListener("popstate", report);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("hashchange", report);
+      window.removeEventListener("popstate", report);
+    };
+  }, [router]);
+}
+
+let reportedHref: string | undefined;

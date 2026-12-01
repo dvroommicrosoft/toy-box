@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ChannelConversationMessage, EditChannelTasksInput } from "@channels/model";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
-import { createTestDatabase } from "@/server/database";
+import { createTestDatabase, migrate } from "@/server/database";
 import { RefusalError } from "@/shared/server/http";
 import { ChannelDatabase } from "./database";
 import schema from "./schema";
@@ -24,6 +24,35 @@ async function openChannels() {
 }
 
 describe("channel attention", () => {
+  test("the schema migration preserves legacy request answers without exposing references", async () => {
+    const database = new Bun.SQL({ adapter: "sqlite", filename: ":memory:", strict: true });
+    onTestFinished(() => database.close());
+    await migrate(database, { channels: schema.slice(0, -1) });
+    await database`
+      INSERT INTO channels (id, name, model, latest_sequence, updated_at)
+      VALUES ('legacy', 'Legacy', '{"provider":"copilot","name":"gpt-5.5"}', 3, '2026-01-01')
+    `;
+    await database`
+      INSERT INTO channel_messages
+        (id, channel_id, sequence, sender_type, sender_agent_id, content, request, timestamp)
+      VALUES
+        ('old-question', 'legacy', 1, 'agent', 'legacy', 'Old question', 1, '2026-01-01'),
+        ('old-answer', 'legacy', 2, 'user', NULL, 'Old answer', 0, '2026-01-01'),
+        ('new-question', 'legacy', 3, 'agent', 'legacy', 'Still open', 1, '2026-01-01')
+    `;
+
+    await migrate(database, { channels: schema });
+
+    const channels = new ChannelDatabase(database);
+    expect(await channels.listOpenRequests("legacy")).toMatchObject([
+      { id: "new-question", sequence: 3 },
+    ]);
+    const answer = (await channels.listMessagesAfter("legacy")).find(
+      ({ id }) => id === "old-answer",
+    );
+    expect(answer).not.toHaveProperty("answersRequestSequence");
+  });
+
   async function setup() {
     const channels = await openChannels();
     const channel = await createStoredChannel(channels, { name: "Attention", ...CHANNEL_DEFAULTS });
@@ -118,61 +147,39 @@ describe("channel attention", () => {
     });
     expect(message).toMatchObject({ request: true, action: "Approve the release?" });
     expect(await channels.listMessagesAfter(channel.id)).toEqual([message]);
-    expect((await channels.getSnapshot(channel.id, 100))?.request).toMatchObject({
-      sequence: message.sequence,
-      action: "Approve the release?",
-    });
+    expect((await channels.getSnapshot(channel.id, 100))?.requests).toMatchObject([
+      { sequence: message.sequence, action: "Approve the release?" },
+    ]);
     expect((await channels.listChannels()).channels[0]?.requestSequence).toBe(message.sequence);
     expect((await post("Yes.", { type: "user" })).channel.requestSequence).toBeNull();
   });
 
-  test("a resolution clears the open request and every earlier one, once", async () => {
+  test("the user resolves any open request without replying, once", async () => {
     const { channels, channel, post, ask } = await setup();
     const first = await ask("Choose a name.");
     const second = await ask("Approve the release?");
-    const user = { type: "user" } as const;
+    const resolve = (requestId: number) =>
+      channels.resolveRequestForUser({ channelId: channel.id, requestId });
 
-    const older = await channels.resolveRequest({
-      channelId: channel.id,
-      sequence: first.sequence,
-      actor: user,
-    });
+    const older = await resolve(first.sequence);
     expect(older?.channel.requestSequence).toBe(second.sequence);
     expect(older?.events[0]?.message.content).toEqual({
       type: "request_resolved",
-      actor: user,
-      sequence: first.sequence,
+      actor: { type: "user" },
+      requestSequence: first.sequence,
+      reason: null,
     });
+    expect((await channels.listOpenRequests(channel.id)).map(({ sequence }) => sequence)).toEqual([
+      second.sequence,
+    ]);
+    expect(await resolve(first.sequence)).toBeNull();
 
-    const lead = agent(channel.id);
-    const open = await channels.resolveRequest({ channelId: channel.id, actor: lead });
-    expect(open?.channel).toMatchObject({ requestSequence: null, request: null });
-    expect(await channels.resolveRequest({ channelId: channel.id, actor: lead })).toBeNull();
-    expect(
-      await channels.resolveRequest({
-        channelId: channel.id,
-        sequence: first.sequence,
-        actor: user,
-      }),
-    ).toBeNull();
-
-    const third = await ask("Pick a floor.");
-    await post("Third.", user);
-    expect(
-      await channels.resolveRequest({
-        channelId: channel.id,
-        sequence: third.sequence,
-        actor: user,
-      }),
-    ).toBeNull();
+    expect((await resolve(second.sequence))?.channel).toMatchObject({
+      requestSequence: null,
+      request: null,
+    });
     const update = await post("Shipped.");
-    await expect(
-      channels.resolveRequest({
-        channelId: channel.id,
-        sequence: update.message.sequence,
-        actor: user,
-      }),
-    ).rejects.toThrow("Resolve a request in this Channel.");
+    expect(await resolve(update.message.sequence)).toBeNull();
   });
 
   test("only the lead can raise an action", async () => {
@@ -196,13 +203,13 @@ describe("channel attention", () => {
     for (let index = 0; index < 105; index++) await post(`Update ${index}`);
     const snapshot = await channels.getSnapshot(channel.id, 100);
     expect(snapshot?.messages).toHaveLength(100);
-    expect(snapshot?.request).toMatchObject({ content: "What should we do next?" });
+    expect(snapshot?.requests.at(-1)).toMatchObject({ content: "What should we do next?" });
     expect((await channels.listChannels()).channels[0]).toMatchObject({
       completedSequence: 1,
       requestSequence: 2,
     });
     await ask("Which follow-up should we prioritize?");
-    expect((await channels.getSnapshot(channel.id, 1))?.request).toMatchObject({
+    expect((await channels.getSnapshot(channel.id, 1))?.requests.at(-1)).toMatchObject({
       content: "Which follow-up should we prioritize?",
     });
   });
@@ -222,12 +229,101 @@ describe("channel attention", () => {
       channel: { requestSequence: null },
     });
     expect(reply.channel).toEqual((await channels.getChannel(channel.id))!);
-    expect((await channels.getSnapshot(channel.id, 1))?.request).toBeNull();
+    expect((await channels.getSnapshot(channel.id, 1))?.requests).toEqual([]);
     expect(
       (await channels.listMessagesAfter(channel.id)).filter(
         ({ sender }) => sender.type === "system",
       ),
     ).toEqual([done]);
+  });
+
+  test("multiple requests remain open independently, and plain replies answer only one when unique", async () => {
+    const { channels, channel, post, ask } = await setup();
+    const first = await ask("Choose a color.");
+    const second = await ask("Choose a shape.");
+
+    const unlinked = await post("A note for both.", { type: "user" });
+    if (unlinked.message.sender.type !== "user") throw new Error("Expected a user message.");
+    expect(
+      "answersRequestSequence" in unlinked.message
+        ? unlinked.message.answersRequestSequence
+        : undefined,
+    ).toBeNull();
+    expect(
+      (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
+    ).toEqual([first.sequence, second.sequence]);
+
+    const answeredSecond = await channels.appendMessage({
+      id: crypto.randomUUID(),
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Circle.",
+      answersRequestSequence: second.sequence,
+    });
+    if (answeredSecond.message.sender.type !== "user") throw new Error("Expected a user message.");
+    expect(
+      "answersRequestSequence" in answeredSecond.message
+        ? answeredSecond.message.answersRequestSequence
+        : undefined,
+    ).toBe(second.sequence);
+    expect(answeredSecond.channel.requestSequence).toBe(first.sequence);
+    expect(
+      (await channels.getSnapshot(channel.id, 100))?.requests.map(({ sequence }) => sequence),
+    ).toEqual([first.sequence]);
+
+    const answeredFirst = await post("Blue.", { type: "user" });
+    if (answeredFirst.message.sender.type !== "user") throw new Error("Expected a user message.");
+    expect(
+      "answersRequestSequence" in answeredFirst.message
+        ? answeredFirst.message.answersRequestSequence
+        : undefined,
+    ).toBe(first.sequence);
+    expect(answeredFirst.channel.requestSequence).toBeNull();
+    expect((await channels.getSnapshot(channel.id, 100))?.requests).toEqual([]);
+  });
+
+  test("agents can resolve only their own open requests and record the reason in history", async () => {
+    const { channels, channel, ask } = await setup();
+    const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+    const question = await ask("Which path should we take?");
+    const remaining = await ask("Which test should run next?");
+
+    await expect(
+      channels.resolveRequest(member.id, {
+        requestId: question.sequence,
+        reason: "Other input answered it.",
+      }),
+    ).rejects.toThrow("You can only resolve a request you created.");
+
+    const resolved = await channels.resolveRequest(channel.id, {
+      requestId: question.sequence,
+      reason: "Answered in the review.",
+    });
+    expect(resolved.events).toMatchObject([
+      {
+        type: "message",
+        message: {
+          sender: { type: "system" },
+          content: {
+            type: "request_resolved",
+            actor: { type: "agent", agentId: channel.id },
+            requestSequence: question.sequence,
+            reason: "Answered in the review.",
+          },
+        },
+      },
+    ]);
+    expect((await channels.listMessagesAfter(channel.id)).at(-1)).toMatchObject({
+      sender: { type: "system" },
+      content: { type: "request_resolved", requestSequence: question.sequence },
+    });
+    expect(resolved.channel.requestSequence).toBe(remaining.sequence);
+    expect((await channels.getSnapshot(channel.id, 100))?.requests).toMatchObject([
+      { sequence: remaining.sequence },
+    ]);
+    await expect(
+      channels.resolveRequest(channel.id, { requestId: question.sequence }),
+    ).rejects.toThrow("The request is no longer open.");
   });
 
   test("your message reads the channel through itself", async () => {
