@@ -39,6 +39,16 @@ let door = arch
   expect(notificationRequestBody({ content: "@everyone: Ship it." }, agents)).toBe("Ship it.");
 });
 
+test("a request's action stands in for its body", () => {
+  const content = `@lead A long report.\n\n${"Details. ".repeat(80)}`;
+  expect(
+    notificationRequestBody(
+      { content, action: "Approve **the release**?", attachments: [image] },
+      agents,
+    ),
+  ).toBe("Approve the release?");
+});
+
 test("attachment-only and empty requests mirror Swift's exact words", () => {
   expect(notificationRequestBody({ content: "@lead", attachments: [image] }, agents)).toBe(
     "Sent an image",

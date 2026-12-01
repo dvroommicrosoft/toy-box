@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type {
   ChannelAgent,
   ChannelAgentIdentity,
+  ChannelConversationMessage,
   ChannelLead,
   ChannelMember,
 } from "@channels/model";
@@ -14,6 +15,8 @@ type ChannelPane = {
   members: readonly ChannelMember[];
   /** The lead, then the members. */
   agents: readonly ChannelAgent[];
+  /** All currently unanswered requests. */
+  requests: readonly ChannelConversationMessage[];
   /** The agent with this ID, or a deleted identity once it has left. */
   agent: (id: string) => ChannelAgentIdentity;
   presence: Record<string, ChannelAgentPresence>;
@@ -22,8 +25,12 @@ type ChannelPane = {
   bookmark: (sequence: number, bookmarked: boolean) => void;
   /** Addresses the draft to an agent by mentioning it first. */
   reply: (agent: ChannelAgent) => void;
-  /** Posts a suggested reply to the pending request as the user's next message. */
-  answer: (content: string) => void;
+  /** Addresses the draft to a specific request. */
+  replyToRequest: (sequence: number) => void;
+  /** Posts a suggested reply linked to its request. */
+  answer: (sequence: number, content: string) => void;
+  /** Resolves the request with this sequence without a reply. */
+  resolve: (sequence: number) => void;
   /** Begins a mention, so the picker can address or add an agent. */
   mention: () => void;
   /** Opens the shared artifact a message's `file:` link names, or undefined when it names none. */

@@ -1,12 +1,26 @@
 import { useEffect, type ReactNode } from "react";
+import { createIsomorphicFn } from "@tanstack/react-start";
 import { createStoreContext, useCreateStore, useSelector, type Store } from "@tanstack/react-store";
 import {
+  readWorkspaceLayout,
   serializeWorkspaceLayout,
   type WorkspaceLayout,
 } from "@workspace/model/config/layoutPrefs";
 
 const { StoreProvider, useStoreContext: useLayoutStore } =
   createStoreContext<Store<WorkspaceLayout>>();
+
+/** Reads the layout cookie for a route loader, from the request during SSR. */
+export async function loadWorkspaceLayout(): Promise<WorkspaceLayout> {
+  return readWorkspaceLayout(await readCookieHeader());
+}
+
+const readCookieHeader = createIsomorphicFn()
+  .client(() => document.cookie)
+  .server(async () => {
+    const { getRequestHeader } = await import("@tanstack/react-start/server");
+    return getRequestHeader("cookie") ?? getRequestHeader("Cookie");
+  });
 
 /**
  * Holds the workspace's layout preferences in one store, seeded from the layout cookie and written

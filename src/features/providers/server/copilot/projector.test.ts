@@ -966,6 +966,46 @@ describe("projector", () => {
   });
 
   describe("streaming: session events", () => {
+    test("projects persisted content-filter refusals after their message and through replay", () => {
+      const project = createSdkEventProjector();
+      const events = [
+        sdkEvent({
+          type: "session.usage_record",
+          data: { usage: { contentFilterTriggered: true } },
+        }),
+        sdkEvent({
+          type: "assistant.message",
+          data: {
+            content: "I cannot help with that request.",
+            messageId: "refusal",
+          },
+        }),
+        sdkEvent({
+          type: "assistant.turn_end",
+          data: { turnId: "refused-turn" },
+        }),
+      ].flatMap(project);
+
+      expect(events).toEqual([
+        {
+          type: "assistant_message",
+          content: "I cannot help with that request.",
+          messageId: "refusal",
+        },
+        {
+          type: "end",
+          reason: "error",
+          error: "I cannot help with that request.",
+        },
+      ]);
+      const replayed = replaySessionHistory(events);
+      expect(replayed.messages.at(-1)).toMatchObject({
+        role: "assistant",
+        content: "I cannot help with that request.",
+        error: "I cannot help with that request.",
+      });
+    });
+
     test("reports only the root agent's context usage", () => {
       const project = createSdkEventProjector();
       const usageInfo = (agentId?: string) =>

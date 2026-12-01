@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as indexRouteImport } from './routes/index'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
+import { Route as embedChannelsRouteImport } from './routes/embed/channels'
 import { Route as ApiSessionsSessionIdRouteImport } from './../sessions/routes/sessions/$sessionId'
 import { Route as ApiV1InboxRouteImport } from './../inbox/routes/v1/inbox'
 import { Route as ApiV1ModelsRouteImport } from './../providers/routes/v1/models'
@@ -44,6 +45,11 @@ const indexRoute = indexRouteImport.update({
 const ApiWorkspaceRoute = ApiWorkspaceRouteImport.update({
   id: '/api/workspace',
   path: '/api/workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const embedChannelsRoute = embedChannelsRouteImport.update({
+  id: '/embed/channels',
+  path: '/embed/channels',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSessionsSessionIdRoute = ApiSessionsSessionIdRouteImport.update({
@@ -182,6 +188,7 @@ const ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRoute =
 export interface FileRoutesByFullPath {
   '/': typeof indexRoute
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/embed/channels': typeof embedChannelsRoute
   '/api/sessions/$sessionId': typeof ApiSessionsSessionIdRoute
   '/api/v1/inbox': typeof ApiV1InboxRoute
   '/api/v1/models': typeof ApiV1ModelsRoute
@@ -210,6 +217,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof indexRoute
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/embed/channels': typeof embedChannelsRoute
   '/api/sessions/$sessionId': typeof ApiSessionsSessionIdRoute
   '/api/v1/inbox': typeof ApiV1InboxRoute
   '/api/v1/models': typeof ApiV1ModelsRoute
@@ -239,6 +247,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof indexRoute
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/embed/channels': typeof embedChannelsRoute
   '/api/sessions/$sessionId': typeof ApiSessionsSessionIdRoute
   '/api/v1/inbox': typeof ApiV1InboxRoute
   '/api/v1/models': typeof ApiV1ModelsRoute
@@ -269,6 +278,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/api/workspace'
+    | '/embed/channels'
     | '/api/sessions/$sessionId'
     | '/api/v1/inbox'
     | '/api/v1/models'
@@ -297,6 +307,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/api/workspace'
+    | '/embed/channels'
     | '/api/sessions/$sessionId'
     | '/api/v1/inbox'
     | '/api/v1/models'
@@ -325,6 +336,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/api/workspace'
+    | '/embed/channels'
     | '/api/sessions/$sessionId'
     | '/api/v1/inbox'
     | '/api/v1/models'
@@ -354,6 +366,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   indexRoute: typeof indexRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
+  embedChannelsRoute: typeof embedChannelsRoute
   ApiSessionsSessionIdRoute: typeof ApiSessionsSessionIdRoute
   ApiV1InboxRoute: typeof ApiV1InboxRoute
   ApiV1ModelsRoute: typeof ApiV1ModelsRoute
@@ -383,6 +396,13 @@ declare module '@tanstack/react-router' {
       path: '/api/workspace'
       fullPath: '/api/workspace'
       preLoaderRoute: typeof ApiWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/embed/channels': {
+      id: '/embed/channels'
+      path: '/embed/channels'
+      fullPath: '/embed/channels'
+      preLoaderRoute: typeof embedChannelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/sessions/$sessionId': {
@@ -651,6 +671,7 @@ const ApiV1PushRegistrationIDRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   indexRoute: indexRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
+  embedChannelsRoute: embedChannelsRoute,
   ApiSessionsSessionIdRoute: ApiSessionsSessionIdRoute,
   ApiV1InboxRoute: ApiV1InboxRoute,
   ApiV1ModelsRoute: ApiV1ModelsRoute,

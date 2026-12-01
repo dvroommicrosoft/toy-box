@@ -23,8 +23,9 @@
     "access": "public"
   },
   "scripts": {
-    "dev": "vite dev --port 3100",
+    "dev": "bun scripts/requirements.ts && vite dev --port 3100",
     "restart": "bun scripts/restart.ts",
+    "deploy": "bun scripts/deploy.ts",
     "build": "vite build",
     "build:cli": "bun run build && bun run src/cli/build/index.ts",
     "check": "bun fmt --check && bun lint && bun check",
@@ -104,5 +105,8 @@
     "use-stick-to-bottom": "^1.1.6",
     "vite": "8.3.5",
     "zod": "^4.6.7"
+  },
+  "engines": {
+    "bun": ">=1.4.6-canary"
   }
 }

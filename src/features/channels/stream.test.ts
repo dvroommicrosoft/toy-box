@@ -31,7 +31,7 @@ const snapshot: ChannelState = {
   messages: [message(101)],
   artifacts: [],
   routines: [],
-  request: null,
+  requests: [],
   bookmarks: [],
 };
 

@@ -7,6 +7,7 @@ import type { ChannelAgent, ChannelAgentStatus } from ".";
 export type ChannelAgentPresence =
   | { state: "working"; text?: string }
   | Extract<ChannelAgentStatus, { state: "waiting" }>
+  | Extract<ChannelAgentStatus, { state: "error" }>
   | { state: "idle" };
 
 export function channelAgentPresence(
@@ -18,5 +19,6 @@ export function channelAgentPresence(
       ? { state: "working", text: status.text }
       : { state: "working" };
   }
+  if (status?.state === "error") return status;
   return status?.state === "waiting" ? status : { state: "idle" };
 }

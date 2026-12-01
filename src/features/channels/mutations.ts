@@ -6,6 +6,7 @@ import type {
   CreateChannelInput,
   EditChannelInput,
   PostChannelMessageInput,
+  ResolveUserChannelRequestInput,
   UpdateChannelMemberInput,
 } from "@channels/model";
 import { channelQueries, type ChannelQueryData } from "@channels/queries";
@@ -21,6 +22,7 @@ import {
   postChannelMessage,
   removeChannelArtifact,
   removeChannelMember,
+  resolveChannelRequest,
   runChannelRoutine,
   updateChannelMember,
 } from "@channels/server/functions";
@@ -77,12 +79,16 @@ export const channelMutations = {
     mutationOptions({
       mutationFn: (input: BookmarkChannelMessageInput) => bookmarkChannelMessage({ data: input }),
     }),
+  resolveRequest: () =>
+    mutationOptions({
+      mutationFn: (input: ResolveUserChannelRequestInput) => resolveChannelRequest({ data: input }),
+    }),
   post: () =>
     mutationOptions({
       mutationFn: (input: PostChannelMessageInput) => postChannelMessage({ data: input }),
       // A pending post follows the transcript until its echo replaces it by ID. A failure
       // removes only this copy, never the echo.
-      onMutate: ({ channelId, id, content, attachments }, { client }) => {
+      onMutate: ({ channelId, id, content, attachments, answersRequestSequence }, { client }) => {
         const { queryKey } = channelQueries.detail(channelId);
         const state = client.getQueryData<ChannelQueryData | null>(queryKey);
         if (!state) return;
@@ -91,6 +97,7 @@ export const channelMutations = {
           sequence: (state.messages.at(-1)?.sequence ?? 0) + 1,
           sender: { type: "user" },
           content,
+          answersRequestSequence: answersRequestSequence ?? null,
           ...(attachments
             ? {
                 attachments: attachments.map(({ mimeType, base64 }, index) => ({

@@ -38,7 +38,7 @@ export function AgentItem({
           className="relative shrink-0 rounded-full"
         >
           <AgentAvatar agent={agent} className="size-6" />
-          {presence.state !== "idle" && (
+          {presence.state !== "idle" && presence.state !== "error" && (
             <RunningIndicator
               waiting={presence.state === "waiting"}
               strokeWidth={1.25}
@@ -81,6 +81,8 @@ function presenceDetail(presence: ChannelAgentPresence, role?: string) {
       return presence.text ?? "Working";
     case "waiting":
       return `Waiting for ${presence.text}`;
+    case "error":
+      return `Turn failed: ${presence.text}`;
     case "idle":
       return role;
   }

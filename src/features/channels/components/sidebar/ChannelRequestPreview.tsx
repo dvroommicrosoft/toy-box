@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMarkdown";
+import { RequestAction } from "@channels/components/RequestAction";
 import { RequestReplies } from "@channels/components/RequestReplies";
 import type { ChannelConversationMessage } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
@@ -11,7 +12,7 @@ import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { cn, generateUUID } from "@/shared/utils";
 
 /** Hovering a waiting Channel's row or avatar shows its lead's request, on the transcript's amber,
- *  and a suggested reply answers it from there. */
+ *  and a suggested reply answers it from there, or Resolve resolves it. */
 export function ChannelRequestPreview({
   channelId,
   request,
@@ -22,6 +23,10 @@ export function ChannelRequestPreview({
   children: ReactElement;
 }) {
   const { mutate: post } = useMutation(channelMutations.post());
+  const { mutate: resolveRequest } = useMutation(channelMutations.resolveRequest());
+  const reply = (content: string) =>
+    post({ channelId, id: generateUUID(), content, answersRequestSequence: request.sequence });
+  const resolve = () => resolveRequest({ channelId, requestId: request.sequence });
 
   return (
     <PreviewCard>
@@ -43,11 +48,16 @@ export function ChannelRequestPreview({
             <AttachmentGallery attachments={request.attachments} />
           </div>
         )}
-        {request.replies && (
-          <RequestReplies
+        {request.action ? (
+          <RequestAction
+            action={request.action}
             replies={request.replies}
-            onReply={(content) => post({ channelId, id: generateUUID(), content })}
+            onReply={reply}
+            onResolve={resolve}
+            className="mt-2 bg-popover"
           />
+        ) : (
+          <RequestReplies replies={request.replies} onReply={reply} onResolve={resolve} />
         )}
       </PreviewCardContent>
     </PreviewCard>

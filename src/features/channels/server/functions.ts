@@ -9,6 +9,7 @@ import {
   markChannelReadInputSchema,
   postChannelMessageInputSchema,
   removeChannelMemberInputSchema,
+  resolveUserChannelRequestInputSchema,
   channelArtifactIdentitySchema,
   channelRoutineIdentitySchema,
   updateChannelMemberInputSchema,
@@ -75,3 +76,7 @@ export const postChannelMessage = createServerFn({ method: "POST" })
   .handler(({ data }): Promise<ChannelMessage> =>
     channels.postChannelMessage(data, { type: "user" }),
   );
+
+export const resolveChannelRequest = createServerFn({ method: "POST" })
+  .validator(resolveUserChannelRequestInputSchema)
+  .handler(({ data }): Promise<void> => channels.resolveChannelRequestForUser(data));

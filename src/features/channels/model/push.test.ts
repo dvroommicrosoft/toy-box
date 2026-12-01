@@ -99,6 +99,37 @@ for (const kind of ["request", "completion"] as const)
     });
   });
 
+test("error notifications identify the failed Channel agent", () => {
+  const message: ChannelMessage = {
+    id: "failure",
+    sequence: 17,
+    timestamp: channel.updatedAt,
+    sender: { type: "system" },
+    content: {
+      type: "agent_turn_failed",
+      actor: { type: "agent", agentId: "builder" },
+      error: "The model refused to complete this turn.",
+    },
+  };
+  const payload = notificationPayload(
+    channelNotification("error", channel, message, [
+      channelLead(channel.id),
+      { id: "builder", name: "Builder" },
+    ]),
+    registrationID,
+  );
+  expect(payload).toMatchObject({
+    kind: "error",
+    aps: {
+      alert: {
+        title: "Studio",
+        body: "Builder turn failed: The model refused to complete this turn.",
+      },
+      category: "error",
+    },
+  });
+});
+
 test("badge counts channels with open requests, even when read, not unread or completed channels", () => {
   expect(
     channelBadgeCount([

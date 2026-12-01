@@ -57,6 +57,7 @@ function ChannelContent({
   const composerRef = useRef<ChannelComposerHandle>(null);
   const [view, setView] = useState<TranscriptView>("all");
   const { mutate: bookmark } = useMutation(channelMutations.bookmark());
+  const { mutate: resolveRequest } = useMutation(channelMutations.resolveRequest());
   const revealFile = useRevealFile();
   // The lead is intrinsic, so the composer can address it before the first snapshot arrives.
   const lead = state?.lead ?? channelLead(channelId);
@@ -73,12 +74,16 @@ function ChannelContent({
         lead,
         members,
         agents,
+        requests: state?.requests ?? [],
         agent: (id) => channelAgentIdentity(agents, id),
         presence,
         bookmarks: state?.bookmarks ?? [],
         bookmark: (sequence, bookmarked) => bookmark({ channelId, sequence, bookmarked }),
         reply: (agent) => composerRef.current?.reply(agent),
-        answer: (content) => void send({ content }).catch(console.error),
+        replyToRequest: (sequence) => composerRef.current?.replyToRequest(sequence),
+        answer: (sequence, content) =>
+          void send({ content, answersRequestSequence: sequence }).catch(console.error),
+        resolve: (sequence) => resolveRequest({ channelId, requestId: sequence }),
         mention: () => composerRef.current?.mention(),
         openArtifactLink: (href) => {
           const artifact =

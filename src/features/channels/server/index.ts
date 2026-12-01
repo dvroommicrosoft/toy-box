@@ -9,6 +9,8 @@ import type {
   ChannelActor,
   ChannelReaction,
   ChannelRoutine,
+  ResolveChannelRequestInput,
+  ResolveUserChannelRequestInput,
   CreateChannelMemberInput,
   CreateChannelInput,
   EditChannelInput,
@@ -41,6 +43,11 @@ import { deleteChannelFiles, storeChannelAttachments, storeChannelAvatar } from 
 import { publishChannelEvent, releaseChannelEvents } from "./eventLog";
 import { messagePeerChannelLead, type PeerLeadMessageInput } from "./peers";
 import { publishChannelNotification } from "./push";
+import {
+  closeChannelPushServers,
+  ensureChannelPushServers,
+  type PushServerEvent,
+} from "./pushServers";
 import { runWakeCommand, wakeCommandOutput } from "./wakeCommands";
 
 const CHANNEL_MESSAGE_LIMIT = 100;
@@ -119,6 +126,7 @@ export async function updateChannel(channelId: string, { avatar, ...input }: Upd
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.updateChannel(channelId, { ...input, avatar: stored });
   publishChannelChange(change);
+  void connectChannelPushServers(change.channel);
   return change.channel;
 }
 
@@ -150,6 +158,7 @@ export async function createChannel(input: CreateChannelInput): Promise<ChannelC
       return channel;
     },
   });
+  void connectChannelPushServers(channel);
   return channel;
 }
 
@@ -157,6 +166,7 @@ export async function editChannel(input: EditChannelInput): Promise<ChannelCatal
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.editChannel(input);
   publishChannelChange(change);
+  void connectChannelPushServers(change.channel);
   if (change.purposeChanged) {
     void wakeQuietly(change.channel.id, { type: "channel_message", senderName: "the user" });
   }
@@ -168,6 +178,7 @@ export async function deleteChannel(channelId: string): Promise<boolean> {
   const agentIds = await database.deleteChannel(channelId);
   if (!agentIds) return false;
   releaseChannelEvents(channelId);
+  void closeChannelPushServers(channelId);
   deleteSavedDraft(`channel:${channelId}`);
   broadcast({ type: "channel.deleted", channelId });
   const cleanup = await Promise.allSettled(agentIds.map((id) => deleteWorker(id)));
@@ -218,6 +229,17 @@ export async function bookmarkChannelMessage(input: BookmarkChannelMessageInput)
   if (change) publishChannelChange(change);
 }
 
+/** The user's resolution wakes the lead, which tracks the ask, as their reply would. Resolving a
+ *  request that's no longer open changes nothing. */
+export async function resolveChannelRequestForUser(
+  input: ResolveUserChannelRequestInput,
+): Promise<void> {
+  const change = await new ChannelDatabase(await getStateDatabase()).resolveRequestForUser(input);
+  if (!change) return;
+  publishChannelChange(change);
+  void wakeQuietly(input.channelId, { type: "channel_message", senderName: "the user" });
+}
+
 /**
  * Persist once, then apply the same audience plan for user and Agent senders. A path
  * attachment names an absolute image or video file, which the Channel copies.
@@ -265,6 +287,14 @@ export async function postChannelMessage(
     audience.map((member) => wakeQuietly(member.id, { type: "channel_message", senderName })),
   );
   return change.message;
+}
+
+export async function resolveChannelRequest(
+  agentId: string,
+  input: ResolveChannelRequestInput,
+): Promise<void> {
+  const change = await new ChannelDatabase(await getStateDatabase()).resolveRequest(agentId, input);
+  publishChannelChange(change);
 }
 
 export async function readChannel(channelId: string, beforeSequence?: number) {
@@ -322,10 +352,11 @@ async function assembleChannelRead(
   messages: ChannelMessage[],
   hasMore: boolean,
 ) {
-  const [roster, artifacts, routines] = await Promise.all([
+  const [roster, artifacts, routines, requests] = await Promise.all([
     database.getRoster(channel.id),
     database.listArtifacts(channel.id),
     database.listRoutines(channel.id),
+    database.listOpenRequests(channel.id),
   ]);
   if (!roster) throw new NotFoundError("Channel");
   const { lead, members } = roster;
@@ -334,6 +365,7 @@ async function assembleChannelRead(
     lead,
     members,
     messages,
+    requests,
     artifacts,
     routines,
     hasMore,
@@ -629,6 +661,19 @@ export async function resumeChannelAgent(
     if (message.role === "system") await wakeChannelAgent(agentId, message.content);
     else await deliverSessionMessage(agentId, message);
   }
+}
+
+/** Connects the push servers the Channel's directory names, so their events wake its lead even
+ *  before the lead next runs. */
+export function connectChannelPushServers(channel: { id: string; directory?: string }) {
+  return ensureChannelPushServers(channel, wakeChannelLeadWithPushEvent);
+}
+
+/** Wakes a Channel's lead, whose Session ID is its Channel's, with an event from its push server. */
+export function wakeChannelLeadWithPushEvent(channelId: string, event: PushServerEvent): void {
+  void wakeChannelAgent(channelId, { type: "channel_push_event", ...event }).catch(
+    (error: unknown) => console.error(`Channel ${channelId}: push event not delivered:`, error),
+  );
 }
 
 async function wakeChannelAgent(

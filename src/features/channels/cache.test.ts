@@ -33,7 +33,7 @@ const older = { ...message, id: "older", sequence: 100 };
 const snapshot: ChannelQueryData = {
   arrival: { id: 1, unreadAfter: 0 },
   channel: { ...channel, tasks: [], latestSequence: message.sequence },
-  request: null,
+  requests: [],
   bookmarks: [],
   revision: 101,
   lead: channelLead(channel.id),

@@ -3,6 +3,7 @@
 import type { SessionEvent, ToolCall } from "@sessions/model";
 import type { Thread, ThreadItem, Turn } from "./protocol";
 import type { RpcNotification } from "./protocol/transport";
+import { providerRefusal } from "@providers/server/refusal";
 import { decodeInput } from "./messages";
 import { fileChangesDiff } from "./fileChanges";
 
@@ -51,10 +52,21 @@ export function createCodexProjector(threadId: string) {
         const { turn } = params;
         for (const [index, item] of turn.items.entries())
           events.push(...projectItem(item, turn.id, true, itemTimestamp(turn, index)));
+        const refusal =
+          turn.status === "failed"
+            ? providerRefusal({
+                text: turn.error?.message,
+                errorCode:
+                  typeof turn.error?.codexErrorInfo === "string"
+                    ? turn.error.codexErrorInfo
+                    : undefined,
+              })
+            : undefined;
+        const error = refusal ?? turn.error?.message;
         events.push({
           type: "end",
           reason: turn.status === "failed" ? "error" : "idle",
-          ...(turn.status === "failed" && turn.error?.message ? { error: turn.error.message } : {}),
+          ...(turn.status === "failed" && error ? { error } : {}),
         });
         break;
       }

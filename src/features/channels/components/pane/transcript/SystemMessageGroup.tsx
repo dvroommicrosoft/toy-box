@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   CalendarClock,
+  Check,
   FileMinus,
   FileUp,
   Folder,
@@ -9,6 +10,7 @@ import {
   Pencil,
   UserMinus,
   UserPlus,
+  CircleAlert,
 } from "lucide-react";
 import type {
   ChannelAgentIdentity,
@@ -100,6 +102,31 @@ const SYSTEM_MESSAGES: {
   tasks_completed: {
     icon: <DoneIndicator className="size-4 shrink-0" />,
     present: () => ({ content: "All tasks completed" }),
+  },
+  request_resolved: {
+    icon: <Check className="size-3.5 shrink-0" />,
+    present: ([{ actor, requestSequence, reason }], { agent }) => ({
+      content: (
+        <>
+          {actorName(actor, agent)} resolved request {requestSequence}
+          {reason && (
+            <>
+              : <Value text={reason} />
+            </>
+          )}
+        </>
+      ),
+    }),
+  },
+  agent_turn_failed: {
+    icon: <CircleAlert className="size-3.5 shrink-0 text-destructive" />,
+    present: ([{ actor, error }], { agent }) => ({
+      content: (
+        <>
+          {actorName(actor, agent)} turn failed: <Value text={error} />
+        </>
+      ),
+    }),
   },
   channel_renamed: {
     icon: <Pencil className="size-3.5 shrink-0" />,

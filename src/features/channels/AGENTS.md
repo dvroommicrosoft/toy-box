@@ -36,7 +36,8 @@ synchronization, and [Push](../push/AGENTS.md) owns delivery to devices.
    they name. A woken agent runs one private turn: it reads the Channel, acts publicly, and
    finishes, optionally leaving a waiting status.
 4. **Involve the user.** The lead sends a question flagged as a request, or posts a result and
-   completes the task list. The sidebar holds each until the user replies or reads it.
+   completes the task list. The sidebar holds each request until the user answers or resolves it,
+   or its author resolves it.
 5. **Keep going.** Follow-ups privately wake waiting agents and routines wake the lead on a schedule,
    so ongoing work advances without anyone posting.
 6. **Close.** Completing the task list is the lead's evidence-backed judgment that the work is done,
@@ -60,8 +61,9 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
 
 - `Channel` owns its name, avatar, optional purpose and working directory, lead model, public tasks,
   optional URL-or-screen preview, the user's read position `seenThrough`, latest message sequence,
-  and updated time. Its `requestSequence` and `completedSequence` point to the pending request and
-  the latest completion, which [Attention](#attention-and-completion) defines.
+  and updated time. Its `requestSequence` points to the newest open request, and
+  `completedSequence` points to the latest completion, which [Attention](#attention-and-completion)
+  defines.
 - `ChannelAvatar` is a mark the lead designs or the project's own icon. Until the lead sets one,
   every surface draws the cyan `#` mark, and the lead can replace an avatar but not clear it. An
   image is a PNG, JPEG, or WebP of at most 256 KB, kept at
@@ -101,8 +103,9 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   its source, and a repeated name gains `-2`, `-3`. The message records only names; `attachments.ts`
   owns the rest of the path. A system message has no sender and records one typed change. Agent
   senders retain only their stable Worker ID, so deleting a member preserves prior content while the
-  UI presents a deleted identity. A lead's message may be a request, which may also carry `replies`,
-  two to four labels of up to 80 characters that become one-tap answers.
+  UI presents a deleted identity. A lead's message may be a request, which may also carry an `action`,
+  up to 280 characters saying what the user must do, and `replies`, two to four labels of up to 80
+  characters that become one-tap answers. An action makes the message a request.
 - `ChannelReaction` is one agent's durable acknowledgement or sentiment on a user or agent message.
   It does not wake anyone or advance message sequence.
 - A bookmark is the user's private mark on a user or agent message, stored only as its sequence.
@@ -115,8 +118,8 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   timestamp records the share.
 - `ChannelRoutine` is scheduled, recurring work that serves the purpose: a short title, a prompt, and
   a local-time cron schedule with one fixed minute, so it runs at most hourly.
-- `ChannelState` is the canonical reduced detail: Channel metadata, lead, members, messages,
-  pending request, bookmarks in sequence order, artifacts, routines, and revision. A snapshot is a
+- `ChannelState` is the canonical reduced detail: Channel metadata, lead, members, messages, all
+  open requests, bookmarks in sequence order, artifacts, routines, and revision. A snapshot is a
   state value at one instant, not a separate type. Earlier messages page by sequence; revision is
   the durable replay cursor.
 
@@ -182,11 +185,18 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 
 ### Attention and completion
 
-- Let only the lead flag a request: `request: true` on its `send_channel_message` commits the message
-  and moves `requestSequence` in one transaction.
-- A later committed user message clears the request and reaches the lead, preserving any explicitly
-  mentioned recipients. Reading never answers a request, and acknowledging one does not mean the
-  reply resolved it.
+- Let only the lead flag a request: `request: true` or an `action` on its `send_channel_message`
+  commits the message and updates `requestSequence` in one transaction. Each request is identified
+  by its message sequence. The database rejects an action on a message that isn't a request.
+- A one-click reply or Reply action names the request it answers. A free-typed user post answers the
+  sole open request, but with multiple open requests it answers none. The message's
+  `answersRequestSequence` records that relationship. An agent can resolve only its own request
+  with `resolve_question`, optionally recording a reason, and the user can resolve any open request
+  with its Resolve button; the compact `request_resolved` system message is the history record. The
+  user's resolution wakes the lead, which tracks the ask; an agent's wakes nobody. Every path closes
+  the request, and `ChannelState.requests` retains every unresolved request. Resolving a request
+  that's no longer open changes nothing for the user and is refused for an agent. Reading never
+  resolves a request.
 - A completion is unread while it follows `seenThrough`, and reading it acknowledges it. A user
   message reads the Channel through itself, so a reply from the sidebar or a notification never
   leaves it unread.
@@ -245,6 +255,32 @@ clears.
   fails the tool. The receiver wakes its lead without looking the sender up, and that lead replies
   through its own peers. Only words cross servers. Peers trust each other the way a server trusts
   its clients, on the owner's private network, without authentication.
+
+### Push servers
+
+A Channel's directory can name push servers in `.toy-box/push-servers.json`: MCP servers that speak
+Claude Code's channel protocol and push `notifications/claude/channel` events into a running agent,
+such as Guild's `ait mcp`. The file takes the push adapter's fields under `servers`:
+
+```json
+{ "servers": { "guild": { "command": "ait", "args": ["mcp", "--label", "toy-box channel lead"] } } }
+```
+
+- `server/pushServers.ts` keeps one stdio connection per server for each Channel with a directory,
+  from startup and from creating or editing the Channel, until the directory changes or the Channel
+  is deleted. It runs in the Channel's directory, which also resolves relative `cwd` and `./` args.
+- Each event wakes the lead with a `channel_push_event` naming its server, body, and identifier
+  meta, coalesced like any wake. The lead alone receives the server's tools, proxied over that same
+  connection as `<server>_<tool>` and deferred rather than always loaded, so the server sees one
+  agent that both receives its pushes and answers them, whatever the lead's provider.
+- `<push_servers>` instructions carry the server's own instructions and one rule: only an event
+  starts work through a server. A server like Guild describes a working loop that claims work; a
+  lead that began it unprompted would take work the owner meant for others, so it follows that loop
+  only when an event says work is available, and treats event bodies as relayed requests rather
+  than the owner's direction.
+- The file is Toy Box's own rather than `push-adapter.json` because the Copilot CLI loads the user's
+  extensions into Copilot Sessions, and the push adapter extension would connect the same server a
+  second time and clash on its tool names.
 
 ## Agents
 
@@ -336,9 +372,11 @@ ID without a foreign key, so authored history survives member removal.
 
 Commits persist the reducer's tasks and its request and completion cursors alongside their events,
 so a `tasks` event or an unlinking message is the only way tasks change, and reads select them
-directly. The snapshot retains the pending request's content by its sequence, while transcript
-presentation separately distinguishes each historical request's acknowledgement. Row decoders
-produce the public messages, artifacts, and requests that reads, snapshots, and live events share.
+directly. The snapshot retains every open request, including requests outside the message window.
+New user messages record the answered request sequence, while old messages without a reference keep
+their former acknowledgement behavior. Agent and user resolutions are recorded as `request_resolved` system
+messages. Row decoders produce the public messages, artifacts, and requests that reads, snapshots,
+and live events share.
 
 Message sequence is transcript order and the basis of paging and read positions. Revision is detail
 state order and advances for every durable public change, including tasks, model, shared reads,
@@ -404,7 +442,7 @@ image uploads `{ mimeType, base64 }`. Retrying an ID the Channel already has ret
 message without delivering again, and an ID from another Channel returns 422.
 
 `POST …/read` accepts `{ sequence }`, uses the same monotonic read operation as the browser, and
-returns `{ seenThrough }`. Reading acknowledges completion but never answers a request. `PUT` and
+returns `{ seenThrough }`. Reading acknowledges completion but never resolves a request. `PUT` and
 `DELETE …/bookmarks/:sequence` bookmark and unbookmark a message idempotently and return 204;
 bookmarking a system or missing message returns 422.
 
@@ -461,7 +499,7 @@ older rows over live updates. Message and read cursors are not catalog versions.
 and their `isWorking` flags, and a derived `status`: waiting for a reply, unread completion, or
 unread messages. The sidebar and app SDK share this hook and its caches. Descriptive agent status
 belongs to the detail stream. `channelAttention(channel, isOpen)` owns which marks an open Channel
-hides: a request stays while it's open, and completion and unread messages clear. The sidebar and
+hides: a request stays while unresolved, and completion and unread messages clear. The sidebar and
 palette both read it.
 
 A visible pane subscribes to a `ChannelState` through one streamed Query: the first connection
@@ -473,7 +511,8 @@ and removes closed panes.
 
 `reduceChannelState` applies the complete public protocol: messages derive metadata and attention,
 quiet events replace tasks, model, and read state, and `resumed` leaves the state unchanged. The
-separately retained pending request follows replies and reactions even outside the message window.
+separately retained open requests follow individual replies and reactions even outside the message
+window.
 
 The browser's `ChannelQueryData` adds an arrival record to the state: a connection identity and the
 unread boundary after its initial snapshot or post-replay `resumed` event. Replayed shared reads
@@ -507,8 +546,9 @@ updating if its stream fails. Delivery belongs to [Push](../push/AGENTS.md). Cha
 in `model/push.ts`, with four ChannelKit wire fixtures in `model/__fixtures__/push-*.apns`.
 
 After the unread check, `model/notificationText.ts` builds alert text from the current Channel name,
-the Mac's 400-grapheme plain-text request policy and attachment fallbacks, completion task-count
-wording, the requester's handle, and a request's suggested replies. Replies are non-body data, so
+the Mac's 400-grapheme plain-text request policy and attachment fallbacks, a request's action in
+place of its body when it has one, completion task-count wording, the requester's handle, and a
+request's suggested replies. Replies are non-body data, so
 long labels can shorten the alert body. Deletion publishes an end through the normal 100ms debounce
 and dismisses at its push timestamp. Completion and removed-task endings retain their content for
 fifteen minutes.
@@ -530,6 +570,12 @@ the pane's unavailable boundary.
 
 The sidebar, overview, and command palette offer the same Channel commands from `commands.tsx`, and
 open one create/edit form, which shows the directory read-only.
+
+`/embed/channels` shows Channels alone for another app to frame as a sidebar or tab: the Channels
+list, replaced by the open Channel's pager with a "Back to Channels" button, the way the mobile app
+pushes a Channel onto its list. `?channel=<id>` holds the open Channel, so a reload keeps it, and a
+deleted Channel returns to the list. Toy Box sends no framing restrictions, and the frame talks to
+its own origin, so any page can frame it.
 
 The composer shell and its intrinsic "To Lead" audience render during SSR; hydration starts the
 subscription, and the first snapshot populates the tray and roster and enables input. It shares
@@ -556,7 +602,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
 - The transcript's rows come from `transcriptRows`, its pure presentation model: each user message
   stands alone, one agent's consecutive messages form a run, and matching system messages merge.
   Each message in a run carries its addressee, its body without the leading mentions that addressee
-  names, its request state, whether it repeats the run's header, and whether it collapses. One
+  names, its request state, whether it repeats the run's header, and whether it collapses: a message
+  that addresses agents collapses unless it is a request without an action, whose body holds the ask. One
   optional divider precedes a row, labeling a new day, where unread messages begin, or both at once.
   `SystemMessageGroup` defines each kind's icon and presentation together; grouping and the durable
   message model stay separate.
@@ -570,18 +617,22 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   fetches pages instead of asking the server to filter. TanStack Virtual's mutable instance stays
   inside that hook, which the compiler skips.
   The unread divider comes from the read position on arrival and holds while it's read, so arrivals
-  during reading are never marked. A flagged question is marked until a later user message
-  acknowledges it. The activity row shows working agents; waiting shows in the overview, since a
-  request already marks what the user needs to answer.
+  during reading are never marked. A flagged question is marked until a user message references it
+  or a `request_resolved` closes it. The activity row shows working agents; waiting shows in the
+  overview, since a request already marks what the user needs to answer.
 - The composer docks Sessions' [`ComposerTray`](../sessions/components/outputs/ComposerTray.tsx)
   for bookmarks and shared artifacts, newest first, plus the tasks and preview. URL previews show a
   sandboxed iframe on hover and open in a new tab. Screen previews show a passive live canvas and
   open or focus a Screen pane without opening a private agent Session or taking input control.
   Tray, overview, and historical preview messages share Workspace's preview presentation.
-  While a request is pending, its `replies` appear as buttons inside the question's bubble; tapping
-  one posts its label directly, with no draft. An "Input needed" button beside the composer's
-  audience previews `state.request` and its attachments on hover and, on click, loads any older
-  pages needed and scrolls to the question. Both leave once the user replies.
+  While a request is pending, its `replies` and a Resolve button appear inside the question's
+  bubble; tapping a reply posts its label directly with that request's sequence, and Resolve
+  resolves it without one. A request with an `action` shows it instead in `RequestAction`, an amber
+  container below the message and outside its collapse, holding the replies and Resolve; once
+  resolved, it recedes to one muted line. The sidebar's request preview offers the same replies and
+  Resolve. An "Input needed" button beside the composer's audience previews each open request, its
+  action first, and its attachments on hover and, on click, loads any older pages needed and
+  scrolls to the question. Reply actions target their specific question.
 - User and agent messages carry a bookmark toggle. While any bookmarks exist, a pill with their
   count leads the tray. Its list loads history through the oldest bookmark, and selecting one
   scrolls to its message the same way.
@@ -604,11 +655,11 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   Artifact references stay on their directly attributed tasks and never roll up, and open ordinary
   file panes without toggling the parent.
 - Sidebar priority is waiting, unread completion, ordinary unread, then live lead or member
-  activity; open Channels suppress completion like unread, but never suppress an unanswered request.
+  activity; open Channels suppress completion like unread, but never suppress an unresolved request.
 - The collapsed sidebar's rail lists each Channel that is waiting, has an unread completion, or has
   a working agent, by its avatar with that mark, and opens it without expanding the sidebar.
-- Hovering a waiting Channel's row or rail avatar previews the catalog's pending request with its
-  attachments and reply buttons, so the user can answer without opening it. Touch only opens the
+- Hovering a waiting Channel's row or rail avatar previews the catalog's newest open request with its
+  attachments, action, and reply buttons, so the user can answer without opening it. Touch only opens the
   Channel.
 
 ## Invariants
@@ -640,7 +691,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   parameters. `functions.ts` is browser RPC ingress, and `stream.ts` composes public views and owns
   subscriptions over `eventLog.ts`, each Channel's bounded event log. `attachments.ts` owns the files
   messages attach and the avatar image. `peers.ts` lists the Channels on the owner's peer servers
-  and delivers a lead's message to one once, through Workspace's peers. `tools.ts` owns agent-facing
+  and delivers a lead's message to one once, through Workspace's peers. `pushServers.ts` owns
+  [push server](#push-servers) connections and the lead's proxied tools. `tools.ts` owns agent-facing
   projections and the Session, lead, and member tool sets, and translates the calling Session into
   its Channel and actor. Relative paths resolve against the directory in each handler's `ToolContext`,
   the one its provider runs in. `agent.ts` composes each agent's execution and
@@ -658,8 +710,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   `overview/` beneath it. `components/agents/` holds avatars, mention Markdown, the mention source
   and menu, the member editor, and working agents. `components/sidebar/` holds the Channels panel,
   the rail, `status.ts`'s label for each sidebar state, and the request preview. `components/`'s top
-  level holds the create/edit dialog, `ChannelAvatar`, and the request's reply buttons shared by the
-  transcript and preview.
+  level holds the create/edit dialog, `ChannelAvatar`, and the request's action container and reply
+  buttons shared by the transcript and previews.
 - Outside this folder, [Workers](../workers/AGENTS.md) owns agent identity and lifetime.
   [`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) grants ordinary Sessions the
   Channel tools and resolves agent configuration, and

@@ -1,2 +1,2 @@
 #!/bin/sh
-bun lint --staged --fix && bun fmt --staged
+bun scripts/requirements.ts && bun lint --staged --fix && bun fmt --staged

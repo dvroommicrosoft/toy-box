@@ -206,13 +206,22 @@ describe("agent run entries", () => {
     expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false, false]);
   });
 
-  test("a request stays pending until a later user message acknowledges it", () => {
-    const asked = { ...agentPost(1, "lead"), request: true as const };
-    expect(runOf([asked])[0]!.request).toBe("pending");
-    expect(runOf([asked, userPost(3)])[0]!.request).toBe("acknowledged");
+  test("a request whose action carries the ask collapses like the coordination it addresses", () => {
+    const action = "Pick a floor.";
+    const run = runOf([
+      { ...agentPost(1, "lead", undefined, "@engine Which floor?"), request: true, action },
+      { ...agentPost(2, "lead", undefined, "Which floor?"), request: true, action },
+    ]);
+    expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false]);
   });
 
-  test("a later request pends while an earlier reply keeps acknowledging its own", () => {
+  test("a request stays pending until a later user message resolves it", () => {
+    const asked = { ...agentPost(1, "lead"), request: true as const };
+    expect(runOf([asked])[0]!.request).toBe("pending");
+    expect(runOf([asked, userPost(3)])[0]!.request).toBe("resolved");
+  });
+
+  test("a later request pends while an earlier reply resolves only its own", () => {
     const rows = rowsOf([
       { ...agentPost(1, "lead"), request: true },
       userPost(3),
@@ -221,7 +230,22 @@ describe("agent run entries", () => {
     const requests = rows.flatMap((row) =>
       row.type === "agent" ? row.entries.map(({ request }) => request) : [],
     );
-    expect(requests).toEqual(["acknowledged", "pending"]);
+    expect(requests).toEqual(["resolved", "pending"]);
+  });
+
+  test("a reply reference resolves only its request", () => {
+    const first = { ...agentPost(1, "lead"), request: true as const };
+    const second = { ...agentPost(2, "lead"), request: true as const };
+    const messages = [first, second, { ...userPost(3), answersRequestSequence: first.sequence }];
+    const rows = transcriptRows(messages, {
+      lead,
+      members,
+      pendingRequestSequences: [second.sequence],
+    });
+    const requests = rows.flatMap((row) =>
+      row.type === "agent" ? row.entries.map(({ request }) => request) : [],
+    );
+    expect(requests).toEqual(["resolved", "pending"]);
   });
 });
 

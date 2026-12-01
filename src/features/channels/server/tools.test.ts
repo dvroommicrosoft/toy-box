@@ -41,6 +41,31 @@ test("suggested replies parse only with a lead request", () => {
   expect(parameters?.safeParse({ content: "Ship it?", replies }).success).toBe(false);
 });
 
+test("a lead's action carries replies, and members cannot attach one", () => {
+  const sendLead = channelLeadTools.find(({ name }) => name === "send_channel_message");
+  const sendMember = channelMemberTools.find(({ name }) => name === "send_channel_message");
+  const asked = { content: "Long report…", action: "Approve the release?", replies: ["Yes", "No"] };
+
+  expect(sendLead?.parameters?.parse(asked)).toEqual(asked);
+  expect(sendLead?.parameters?.safeParse({ ...asked, action: "x".repeat(281) }).success).toBe(
+    false,
+  );
+  expect(sendMember?.parameters?.parse(asked)).toEqual({ content: "Long report…" });
+});
+
+test("lead and member agents can resolve their own requests", () => {
+  for (const tools of [channelLeadTools, channelMemberTools]) {
+    const resolveQuestion = tools.find(({ name }) => name === "resolve_question");
+    expect(resolveQuestion?.parameters?.parse({ requestId: 12 })).toEqual({ requestId: 12 });
+    expect(
+      resolveQuestion?.parameters?.parse({ requestId: 12, reason: "Answered in a review." }),
+    ).toEqual({ requestId: 12, reason: "Answered in a review." });
+    expect(resolveQuestion?.parameters?.safeParse({ requestId: 12, extra: true }).success).toBe(
+      false,
+    );
+  }
+});
+
 test.each(["lead", "member"] as const)(
   "%s agents can finish idle, waiting, or waiting with a bounded follow-up, ending the turn",
   (role) => {

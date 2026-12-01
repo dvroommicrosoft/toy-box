@@ -10,7 +10,7 @@ import {
 import type { AgentAvatar } from "./agent";
 import type { NotificationEvent } from "@push/model";
 import { notificationCompletionBody, notificationRequestBody } from "./notificationText";
-export type ChannelNotificationKind = "request" | "completion";
+export type ChannelNotificationKind = "request" | "completion" | "error";
 export type ChannelActivityState = {
   workingAgents: { id: string; name: string; avatar?: AgentAvatar }[];
   tasksDone: number;
@@ -51,7 +51,17 @@ export function channelNotification(
 ): NotificationEvent {
   let body: string;
   if (kind === "completion") body = notificationCompletionBody(channel.tasks);
-  else {
+  else if (kind === "error") {
+    if (!isChannelSystemMessage(message) || message.content.type !== "agent_turn_failed")
+      throw new Error("An error alert needs an agent turn failure.");
+    const failure = message.content;
+    const actor = failure.actor;
+    const agent =
+      actor.type === "agent"
+        ? agents.find((candidate) => candidate.id === actor.agentId)
+        : undefined;
+    body = `${agent?.name ?? "An agent"} turn failed: ${failure.error}`;
+  } else {
     if (isChannelSystemMessage(message))
       throw new Error("A request alert needs a conversation message.");
     body = notificationRequestBody(message, agents);
@@ -99,9 +109,8 @@ export function channelNotificationIsCurrent(
   kind: ChannelNotificationKind,
   sequence: number,
 ): boolean {
-  return (
-    channel !== null &&
-    sequence > channel.seenThrough &&
-    (kind === "request" ? channel.requestSequence : channel.completedSequence) === sequence
-  );
+  if (!channel || sequence <= channel.seenThrough) return false;
+  if (kind === "request") return channel.requestSequence === sequence;
+  if (kind === "completion") return channel.completedSequence === sequence;
+  return sequence <= channel.latestSequence;
 }

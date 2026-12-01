@@ -44,17 +44,19 @@ export type AgentRunEntry = {
   request?: ChannelRequestState;
   /** After a run's first message, a header appears only to say something new. */
   showHeader: boolean;
-  /** Coordination between agents recedes; messages for the user and requests stay whole. */
+  /** Coordination between agents recedes; messages for the user and requests without an action
+   *  stay whole. */
   collapsible: boolean;
 };
 
-/** A question the lead flagged stays pending until a later user message acknowledges it. */
-export type ChannelRequestState = "pending" | "acknowledged";
+/** A question stays pending until a user answers or its author resolves it. */
+export type ChannelRequestState = "pending" | "resolved";
 
 type RowContext = {
   lead: ChannelAgent;
   members: readonly ChannelAgent[];
   bookmarks: readonly number[];
+  pendingRequestSequences?: readonly number[];
   latestUserSequence: number;
 };
 
@@ -70,12 +72,14 @@ export function transcriptRows(
     lead,
     members,
     bookmarks = [],
+    pendingRequestSequences,
     unreadAfter,
     view = "all",
   }: {
     lead: ChannelAgent;
     members: readonly ChannelAgent[];
     bookmarks?: readonly number[];
+    pendingRequestSequences?: readonly number[];
     /** Where unread messages began on arrival; null or undefined marks none. */
     unreadAfter?: number | null;
     view?: TranscriptView;
@@ -85,6 +89,7 @@ export function transcriptRows(
     lead,
     members,
     bookmarks,
+    pendingRequestSequences,
     latestUserSequence: messages.reduce(
       (latest, { sender, sequence }) =>
         sender.type === "user" ? Math.max(latest, sequence) : latest,
@@ -185,12 +190,12 @@ function agentRunEntry(
   context: RowContext,
   previous?: AgentRunEntry,
 ): AgentRunEntry {
-  const { lead, members, latestUserSequence } = context;
+  const { lead, members, pendingRequestSequences, latestUserSequence } = context;
   const addressee = addresseeOf(message, context);
   const request: ChannelRequestState | undefined = message.request
-    ? message.sequence > latestUserSequence
+    ? (pendingRequestSequences?.includes(message.sequence) ?? message.sequence > latestUserSequence)
       ? "pending"
-      : "acknowledged"
+      : "resolved"
     : undefined;
   return {
     message,
@@ -199,7 +204,8 @@ function agentRunEntry(
     request,
     startsRun: !previous,
     showHeader: !previous || addressee !== previous.addressee || request !== undefined,
-    collapsible: !isForUser(message, addressee),
+    // An action keeps the ask visible below the body, so the body can recede like coordination.
+    collapsible: addressee !== undefined && (!message.request || message.action !== undefined),
   };
 }
 

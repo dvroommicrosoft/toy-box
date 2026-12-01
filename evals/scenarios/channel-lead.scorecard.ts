@@ -362,7 +362,8 @@ const planned = (task: any, seeded: Set<string>) =>
 const comparable = (value: unknown) => `${JSON.stringify(value)}`.replaceAll("/private/", "/");
 const same = (left: unknown, right: unknown) => comparable(left) === comparable(right);
 const sentAt = (view: ChannelView, id: string) => view.run.steps.find((sent) => sent.id === id)?.at;
-const isRequest = (call: Call) => call.name === "send_channel_message" && !!call.args.request;
+const isRequest = (call: Call) =>
+  call.name === "send_channel_message" && !!(call.args.request || call.args.action);
 const request = (view: ChannelView) => view.lead.find((turn) => turn.calls.some(isRequest));
 const fail = (problems: string[]) => !problems.length || problems.join("; ");
 const label = (turn: Turn) => `${turn.agent}@${new Date(turn.at).toISOString().slice(11, 19)}`;
