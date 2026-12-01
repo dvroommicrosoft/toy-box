@@ -271,8 +271,7 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
   is deleted. It runs in the Channel's directory, which also resolves relative `cwd` and `./` args.
 - A server that fails to start, or an unreadable config, is reported as a workspace problem
   (`channel-push:<channelId>:<server|config>`) with the server's stderr tail; connecting it, or
-  closing the Channel's servers, resolves it. A failed agent wake is also shown as that agent's
-  `error` status.
+  closing the Channel's servers, resolves it.
 - Each event wakes the lead with a `channel_push_event` naming its server, body, and identifier
   meta, coalesced like any wake. The lead alone receives the server's tools, proxied over that same
   connection as `<server>_<tool>` and deferred rather than always loaded, so the server sees one

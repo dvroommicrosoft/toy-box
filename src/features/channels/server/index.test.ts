@@ -307,31 +307,6 @@ test("an addressed post settles after its Agent wake is ready and a duplicate ne
   expect((await channels.getChannel(channel.id))?.latestSequence).toBe(2);
 });
 
-test("a failed agent wake shows as the agent's error status", async () => {
-  const channels = await openChannels();
-  const channel = await createStoredChannel(channels, {
-    name: "Coordination",
-    ...CHANNEL_DEFAULTS,
-  });
-  const { member } = await channels.createMember(
-    channelAgent(channel.id, "reviewer-session", "Reviewer"),
-  );
-  runtime.deliverSessionMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH"));
-  const logged = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    await postChannelMessage(
-      { id: "wake-fails", channelId: channel.id, content: "@reviewer please look." },
-      { type: "user" },
-    );
-  } finally {
-    logged.mockRestore();
-  }
-  expect((await channels.getMember(member.id))?.status).toEqual({
-    state: "error",
-    text: "Could not find `copilot` on PATH",
-  });
-});
-
 test("concurrent posts of one message ID store it once and return it to every retry", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Retries", ...CHANNEL_DEFAULTS });
