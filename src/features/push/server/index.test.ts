@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, spyOn, test } from "bun:test";
+import { getProblems } from "@workspace/server/state/problems";
 import { createTestDatabase } from "@/server/database";
 import { openTestDatabase } from "@/server/testFixtures";
 import { PushDatabase } from "./database";
@@ -476,4 +477,53 @@ test.each([
   f.result({ status, reason });
   await f.flushUpdate(update(1));
   expect((await f.store.subscriptions()).map(({ topic }) => topic)).toEqual(["requests"]);
+});
+
+const pushProblems = () => getProblems().filter((problem) => problem.id.startsWith("push:"));
+
+test("repeated failures to an install surface one workspace problem until a push succeeds", async () => {
+  const f = await setup();
+  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.service.load();
+  f.result({ status: 403, reason: "InvalidProviderToken" });
+  await f.service.publish("requests", notification);
+  await f.service.publish("requests", notification);
+  expect(pushProblems()).toEqual([]);
+  await f.service.publish("requests", notification);
+  expect(pushProblems()).toEqual([
+    {
+      id: `push:${id}`,
+      source: "Push notifications",
+      message:
+        "Pushes to a registered device keep failing (install 00000000): HTTP 403 InvalidProviderToken",
+    },
+  ]);
+  f.result({ status: 200 });
+  await f.service.publish("requests", notification);
+  expect(pushProblems()).toEqual([]);
+});
+
+test("an unreachable relay surfaces a problem that clears when the install goes away", async () => {
+  const f = await setup(() => Promise.reject(new Error("Unable to connect")));
+  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.service.load();
+  for (let attempt = 0; attempt < 3; attempt++) await f.service.publish("requests", notification);
+  expect(pushProblems().map(({ message }) => message)).toEqual([
+    "Pushes to a registered device keep failing (install 00000000): Unable to connect",
+  ]);
+  await f.store.unregister(id);
+  await f.service.load();
+  expect(pushProblems()).toEqual([]);
+});
+
+test("pruned tokens are an install's expected end, not a delivery problem", async () => {
+  const f = await setup();
+  f.result({ status: 410, reason: "ExpiredToken" });
+  for (const token of ["11", "22", "33"]) {
+    await f.follow(token);
+    await f.flushUpdate(update(1));
+  }
+  expect(f.sent).toHaveLength(3);
+  expect(await f.store.subscriptions()).toEqual([]);
+  expect(pushProblems()).toEqual([]);
 });

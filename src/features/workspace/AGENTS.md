@@ -27,11 +27,12 @@ Hyper session, drafts, environment capabilities, the installed release, and prob
 shared state, including Sessions' activity, Workers' active workers, and Apps' installed
 definitions, lives in that feature's own Query cache.
 
-Problems are server-wide failures the user can act on, such as a provider whose discovery failed or
-a push server that did not start. They are process-local like drafts (a restart starts clean and the
-failing component reports again). Features call `reportProblem(id, { source, message })` and
-`resolveProblems(idOrPrefix)` from `server/state/problems.ts`; each real change broadcasts
-`problem.reported` or `problem.resolved`, and re-reporting the same id and message is silent.
+Problems are server-wide failures the user can act on, such as a provider whose discovery failed,
+a push server that did not start, or an install whose push notifications keep failing. They are
+process-local like drafts (a restart starts clean and the failing component reports again).
+Features call `reportProblem(id, { source, message })` and `resolveProblems(idOrPrefix)` from
+`server/state/problems.ts`; each real change broadcasts `problem.reported` or `problem.resolved`,
+and re-reporting the same id and message is silent.
 The sidebar footer shows a count and the full messages while any exist. A failure tied to one
 session or channel belongs on that entity's own error state instead. The router's default error
 component shows the underlying error message with a Retry.
