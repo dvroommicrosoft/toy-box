@@ -35,7 +35,7 @@ import type { Attachment } from "@/shared/attachments/model";
 import { getStateDatabase } from "@/server/database";
 import { NotFoundError, RefusalError } from "@/shared/server/http";
 import { broadcast } from "@workspace/server/events";
-import { deleteSavedDraft } from "@workspace/server/state/drafts";
+import { deleteSavedDraft, persistDraft } from "@workspace/server/state/drafts";
 import { readSession } from "@sessions/server/state/sessions";
 import { deleteWorker, spawnWorker } from "@workers/server";
 import { ChannelDatabase, catalogEntry, type ChannelChange } from "./database";
@@ -180,6 +180,7 @@ export async function deleteChannel(channelId: string): Promise<boolean> {
   releaseChannelEvents(channelId);
   void closeChannelPushServers(channelId);
   deleteSavedDraft(`channel:${channelId}`);
+  await persistDraft(`channel:${channelId}`);
   broadcast({ type: "channel.deleted", channelId });
   const cleanup = await Promise.allSettled(agentIds.map((id) => deleteWorker(id)));
   await deleteChannelFiles(channelId);
