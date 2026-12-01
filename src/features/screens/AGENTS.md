@@ -25,7 +25,8 @@ living inside the one before it:
   screens, an agent calls `list_screens` or a viewer connects, then keeps it
   running, idle, between uses. When the server stops or Vite restarts,
   `server/startup.ts` closes the runtime: viewers close and reconnect, and the
-  helper releases held input and exits. If the helper fails, its captures end and
+  helper releases held input and exits. A resize or control release the helper refuses is sent
+  to the capture's viewers as an `error` message, not only logged. If the helper fails, its captures end and
   the next use starts another. In development, starting it first compiles the
   source if it changed since the last build.
 - A **capture** is one ScreenCaptureKit stream for one screen, shared by everyone
