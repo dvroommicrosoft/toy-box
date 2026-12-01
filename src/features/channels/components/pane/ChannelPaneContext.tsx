@@ -24,6 +24,8 @@ type ChannelPane = {
   reply: (agent: ChannelAgent) => void;
   /** Posts a suggested reply to the pending request as the user's next message. */
   answer: (content: string) => void;
+  /** Resolves the request with this sequence, and any before it, without a reply. */
+  resolve: (sequence: number) => void;
   /** Begins a mention, so the picker can address or add an agent. */
   mention: () => void;
   /** Opens the shared artifact a message's `file:` link names, or undefined when it names none. */

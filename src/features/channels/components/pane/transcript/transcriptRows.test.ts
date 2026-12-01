@@ -221,6 +221,20 @@ describe("agent run entries", () => {
     expect(runOf([asked, userPost(3)])[0]!.request).toBe("acknowledged");
   });
 
+  test("a resolution acknowledges its request and earlier ones, not later ones", () => {
+    const user = { type: "user" } as const;
+    const rows = rowsOf([
+      { ...agentPost(1, "lead"), request: true },
+      { ...agentPost(2, "lead"), request: true },
+      { ...agentPost(3, "lead"), request: true },
+      event(4, { type: "request_resolved", actor: user, sequence: 2 }),
+    ]);
+    const requests = rows.flatMap((row) =>
+      row.type === "agent" ? row.entries.map(({ request }) => request) : [],
+    );
+    expect(requests).toEqual(["acknowledged", "acknowledged", "pending"]);
+  });
+
   test("a later request pends while an earlier reply keeps acknowledging its own", () => {
     const rows = rowsOf([
       { ...agentPost(1, "lead"), request: true },

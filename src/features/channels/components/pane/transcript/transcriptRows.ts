@@ -49,14 +49,16 @@ export type AgentRunEntry = {
   collapsible: boolean;
 };
 
-/** A question the lead flagged stays pending until a later user message acknowledges it. */
+/** A question the lead flagged stays pending until a later user message or resolution
+ *  acknowledges it. */
 export type ChannelRequestState = "pending" | "acknowledged";
 
 type RowContext = {
   lead: ChannelAgent;
   members: readonly ChannelAgent[];
   bookmarks: readonly number[];
-  latestUserSequence: number;
+  /** Requests up to here are acknowledged: the user's latest message, or the latest resolution. */
+  acknowledgedThrough: number;
 };
 
 /**
@@ -86,9 +88,13 @@ export function transcriptRows(
     lead,
     members,
     bookmarks,
-    latestUserSequence: messages.reduce(
-      (latest, { sender, sequence }) =>
-        sender.type === "user" ? Math.max(latest, sequence) : latest,
+    acknowledgedThrough: messages.reduce(
+      (latest, message) =>
+        message.sender.type === "user"
+          ? Math.max(latest, message.sequence)
+          : isChannelSystemMessage(message) && message.content.type === "request_resolved"
+            ? Math.max(latest, message.content.sequence)
+            : latest,
       0,
     ),
   };
@@ -186,10 +192,10 @@ function agentRunEntry(
   context: RowContext,
   previous?: AgentRunEntry,
 ): AgentRunEntry {
-  const { lead, members, latestUserSequence } = context;
+  const { lead, members, acknowledgedThrough } = context;
   const addressee = addresseeOf(message, context);
   const request: ChannelRequestState | undefined = message.request
-    ? message.sequence > latestUserSequence
+    ? message.sequence > acknowledgedThrough
       ? "pending"
       : "acknowledged"
     : undefined;

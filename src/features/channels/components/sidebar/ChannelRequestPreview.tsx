@@ -12,7 +12,7 @@ import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { cn, generateUUID } from "@/shared/utils";
 
 /** Hovering a waiting Channel's row or avatar shows its lead's request, on the transcript's amber,
- *  and a suggested reply answers it from there. */
+ *  and a suggested reply answers it from there, or Resolve resolves it. */
 export function ChannelRequestPreview({
   channelId,
   request,
@@ -23,7 +23,9 @@ export function ChannelRequestPreview({
   children: ReactElement;
 }) {
   const { mutate: post } = useMutation(channelMutations.post());
+  const { mutate: resolveRequest } = useMutation(channelMutations.resolveRequest());
   const reply = (content: string) => post({ channelId, id: generateUUID(), content });
+  const resolve = () => resolveRequest({ channelId, sequence: request.sequence });
 
   return (
     <PreviewCard>
@@ -50,10 +52,11 @@ export function ChannelRequestPreview({
             action={request.action}
             replies={request.replies}
             onReply={reply}
+            onResolve={resolve}
             className="mt-2 bg-popover"
           />
         ) : (
-          request.replies && <RequestReplies replies={request.replies} onReply={reply} />
+          <RequestReplies replies={request.replies} onReply={reply} onResolve={resolve} />
         )}
       </PreviewCardContent>
     </PreviewCard>

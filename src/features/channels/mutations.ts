@@ -6,6 +6,7 @@ import type {
   CreateChannelInput,
   EditChannelInput,
   PostChannelMessageInput,
+  ResolveChannelRequestInput,
   UpdateChannelMemberInput,
 } from "@channels/model";
 import { channelQueries, type ChannelQueryData } from "@channels/queries";
@@ -21,6 +22,7 @@ import {
   postChannelMessage,
   removeChannelArtifact,
   removeChannelMember,
+  resolveChannelRequest,
   runChannelRoutine,
   updateChannelMember,
 } from "@channels/server/functions";
@@ -76,6 +78,10 @@ export const channelMutations = {
   bookmark: () =>
     mutationOptions({
       mutationFn: (input: BookmarkChannelMessageInput) => bookmarkChannelMessage({ data: input }),
+    }),
+  resolveRequest: () =>
+    mutationOptions({
+      mutationFn: (input: ResolveChannelRequestInput) => resolveChannelRequest({ data: input }),
     }),
   post: () =>
     mutationOptions({

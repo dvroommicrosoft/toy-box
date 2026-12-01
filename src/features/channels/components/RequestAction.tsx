@@ -5,18 +5,21 @@ import { RunningIndicator, waitingOutlineClassName } from "@/shared/ui/running-i
 import { cn } from "@/shared/utils";
 
 /** What a request needs the user to do, apart from its message so collapsing never hides it. While
- *  pending it carries the suggested replies; once answered it recedes to one muted line. */
+ *  pending it carries the suggested replies and a Resolve button; once acknowledged it recedes to
+ *  one muted line. */
 export function RequestAction({
   action,
   replies,
   answered = false,
   onReply,
+  onResolve,
   className,
 }: {
   action: string;
   replies?: readonly string[];
   answered?: boolean;
   onReply?: (reply: string) => void;
+  onResolve?: () => void;
   className?: string;
 }) {
   if (answered) {
@@ -24,7 +27,7 @@ export function RequestAction({
       <div
         className={cn("flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", className)}
       >
-        <Check className="size-3 shrink-0" aria-label="Replied" />
+        <Check className="size-3 shrink-0" aria-label="Resolved" />
         <span className="min-w-0 truncate">{action}</span>
       </div>
     );
@@ -43,7 +46,7 @@ export function RequestAction({
           <AgentMentionMarkdown content={action} />
         </div>
       </div>
-      {replies && onReply && <RequestReplies replies={replies} onReply={onReply} />}
+      <RequestReplies replies={replies} onReply={onReply} onResolve={onResolve} />
     </div>
   );
 }

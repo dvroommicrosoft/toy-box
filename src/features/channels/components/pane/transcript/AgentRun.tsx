@@ -48,7 +48,7 @@ function AgentMessage({
   entry: AgentRunEntry;
   agent: ChannelAgentIdentity;
 }) {
-  const { reply, answer, bookmarks } = useChannelPane();
+  const { reply, answer, resolve, bookmarks } = useChannelPane();
   const textRef = useRef<HTMLDivElement>(null);
   const { collapsed, clamped, toggle } = useShowMore(textRef, message.content, collapsible);
   const attachments = message.attachments ?? [];
@@ -96,8 +96,12 @@ function AgentMessage({
             {toggle && (
               <ShowMore {...toggle} className={cn(clamped && "absolute bottom-2 left-3.5 mt-0")} />
             )}
-            {pending && message.replies && (
-              <RequestReplies replies={message.replies} onReply={answer} />
+            {pending && (
+              <RequestReplies
+                replies={message.replies}
+                onReply={answer}
+                onResolve={() => resolve(message.sequence)}
+              />
             )}
           </div>
           <div
@@ -141,6 +145,7 @@ function AgentMessage({
           replies={message.replies}
           answered={request !== "pending"}
           onReply={answer}
+          onResolve={() => resolve(message.sequence)}
           className="mt-2"
         />
       )}
@@ -158,7 +163,7 @@ function RequestTag({ state }: { state: ChannelRequestState }) {
   ) : (
     <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
       <Check className="size-3" />
-      Replied
+      Resolved
     </span>
   );
 }
