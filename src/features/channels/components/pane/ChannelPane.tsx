@@ -50,9 +50,10 @@ function ChannelContent({
   isVisible: boolean;
   variant: PaneVariant;
 }) {
-  const { state, presence, unreadAfter, loadPrevious, postMessage } = useChannel(channelId, {
-    visible: isVisible,
-  });
+  const { state, presence, unreadAfter, connectionError, loadPrevious, postMessage } = useChannel(
+    channelId,
+    { visible: isVisible },
+  );
   const transcriptRef = useRef<ChannelTranscriptHandle>(null);
   const composerRef = useRef<ChannelComposerHandle>(null);
   const [view, setView] = useState<TranscriptView>("all");
@@ -122,6 +123,15 @@ function ChannelContent({
           )}
         </div>
         <div className="col-start-1 row-start-2 shrink-0 border-t bg-background px-4 pt-4 md:pb-4">
+          {connectionError && (
+            <p
+              role="status"
+              className="mb-2 flex items-center gap-1.5 text-xs text-destructive select-text"
+            >
+              <AlertCircle className="size-3.5 shrink-0" />
+              Not connected: {connectionError} Reconnecting…
+            </p>
+          )}
           <ChannelComposer
             channelId={channelId}
             state={state}
