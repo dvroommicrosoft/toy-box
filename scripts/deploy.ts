@@ -2,7 +2,9 @@
 // worktree, installs it, and runs its checks and tests there, so what's verified is the commit
 // rather than this checkout's uncommitted edits. Only a release that passes becomes current, and
 // 3100 then restarts to serve it (set TOY_BOX_DEPLOY_RESTART=0 to skip that). Deploys run one at a
-// time, and the git hooks start one in the background after each commit or merge on main.
+// time, and the git hooks start one in the background after each commit or merge on main. With
+// --skip-failed, as sync.ts runs it, a commit whose checks already failed isn't rerun: a rerun
+// would hide a flaky check and hold up the commit that fixes it.
 
 import {
   existsSync,
@@ -19,6 +21,7 @@ import { $ } from "bun";
 import {
   CURRENT,
   type Deploy,
+  failedToDeploy,
   RELEASES,
   REPOSITORY,
   recordDeploy,
@@ -34,15 +37,22 @@ const env = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
 ) as Record<string, string>;
 const git = (...args: string[]) => $`git ${args}`.cwd(REPOSITORY).env(env).quiet();
+const args = process.argv.slice(2);
+const skipFailed = args.includes("--skip-failed");
+const rev = args.find((arg) => !arg.startsWith("--")) ?? "HEAD";
 
 await $`mkdir -p ${RELEASES}`;
 await withLock(async () => {
-  const sha = (await git("rev-parse", "--verify", `${process.argv[2] ?? "HEAD"}^{commit}`))
-    .text()
-    .trim();
+  const sha = (await git("rev-parse", "--verify", `${rev}^{commit}`)).text().trim();
   const release = join(RELEASES, sha);
   if (existsSync(CURRENT) && existsSync(release) && servedRoot() === realpathSync(release)) {
     log(`${short(sha)} is already the current release.`);
+    return;
+  }
+  if (skipFailed && failedToDeploy(sha)) {
+    log(
+      `${short(sha)} already failed its checks; run \`bun run deploy ${short(sha)}\` to retry it.`,
+    );
     return;
   }
 

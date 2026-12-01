@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { $ } from "bun";
-import { REPOSITORY, servedRoot } from "./releases.ts";
+import { failedToDeploy, REPOSITORY, servedRoot } from "./releases.ts";
 
 const LABEL = "dev.toybox.sync";
 const env = Object.fromEntries(
@@ -49,8 +49,9 @@ async function sync() {
     await git("fetch", "--quiet", "origin", "main");
   }
   const target = (await git("rev-parse", "origin/main")).text().trim();
-  if (target === basename(servedRoot())) return;
-  await $`${process.execPath} ${join(import.meta.dir, "deploy.ts")} ${target}`
+  // A failed commit waits for the next one to land instead of rerunning every minute.
+  if (target === basename(servedRoot()) || failedToDeploy(target)) return;
+  await $`${process.execPath} ${join(import.meta.dir, "deploy.ts")} ${target} --skip-failed`
     .cwd(REPOSITORY)
     .env(env)
     .nothrow();

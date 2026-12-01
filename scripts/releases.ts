@@ -39,3 +39,12 @@ export function readDeploys(): Deploy[] {
 export function recordDeploy(deploy: Deploy) {
   appendFileSync(DEPLOYS, `${JSON.stringify(deploy)}\n`);
 }
+
+/** Whether the commit's latest deploy failed its checks. */
+export function failedToDeploy(sha: string): boolean {
+  return (
+    readDeploys()
+      .filter((deploy) => deploy.sha === sha)
+      .at(-1)?.outcome === "failed"
+  );
+}
