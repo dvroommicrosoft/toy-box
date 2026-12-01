@@ -1,5 +1,5 @@
 #!/bin/sh
-# Deploys main in the background after each commit or merge; see scripts/deploy.ts.
+# Pushes main and deploys origin/main in the background after each commit or merge; see scripts/sync.ts.
 [ "$(git branch --show-current)" = main ] || exit 0
-echo "Deploying in the background; see /tmp/toy-box-deploy.log"
-nohup bun scripts/deploy.ts >>/tmp/toy-box-deploy.log 2>&1 </dev/null &
+echo "Syncing with origin and deploying in the background; see /tmp/toy-box-deploy.log"
+nohup bun scripts/sync.ts >>/tmp/toy-box-deploy.log 2>&1 </dev/null &
