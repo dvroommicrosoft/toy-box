@@ -25,6 +25,7 @@
   "scripts": {
     "dev": "bun scripts/requirements.ts && vite dev --port 3100",
     "restart": "bun scripts/restart.ts",
+    "deploy": "bun scripts/deploy.ts",
     "build": "vite build",
     "build:cli": "bun run build && bun run src/cli/build/index.ts",
     "check": "bun fmt --check && bun lint && bun check",
