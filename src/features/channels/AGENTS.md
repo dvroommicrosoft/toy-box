@@ -104,7 +104,7 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   owns the rest of the path. A system message has no sender and records one typed change. Agent
   senders retain only their stable Worker ID, so deleting a member preserves prior content while the
   UI presents a deleted identity. A lead's message may be a request, which may also carry an `action`,
-  up to 280 characters saying what the user must do, and `replies`, two to four labels of up to 80
+  up to 1,000 characters of Markdown holding everything the user must do, such as the exact command, and `replies`, two to four labels of up to 80
   characters that become one-tap answers. An action makes the message a request.
 - `ChannelReaction` is one agent's durable acknowledgement or sentiment on a user or agent message.
   It does not wake anyone or advance message sequence.

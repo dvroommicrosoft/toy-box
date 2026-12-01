@@ -43,7 +43,9 @@ export const conciseChannelMessageSchema = channelMessageContentSchema.max(
   "Channel messages must be at most 3,000 characters. Put durable long-form work in a shared artifact and send a concise summary. Do not split a document across messages.",
 );
 export const channelRepliesSchema = z.array(z.string().trim().min(1).max(80)).min(2).max(4);
-export const channelActionSchema = z.string().trim().min(1).max(280);
+/** Room for the whole ask, a multi-line command included, so the action never points elsewhere. */
+export const CHANNEL_ACTION_MAX_LENGTH = 1_000;
+export const channelActionSchema = z.string().trim().min(1).max(CHANNEL_ACTION_MAX_LENGTH);
 export const channelReactionKindSchema = z.enum(["done", "agree", "celebrate", "love", "laugh"]);
 
 const channelReactionSchema = z

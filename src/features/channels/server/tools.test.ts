@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { CHANNEL_ACTION_MAX_LENGTH } from "@channels/model";
 import { channelLeadTools, channelMemberTools, channelTools } from "./tools";
 
 test("only leads receive nonterminal channel, task, routine, artifact, and member tools", () => {
@@ -47,9 +48,10 @@ test("a lead's action carries replies, and members cannot attach one", () => {
   const asked = { content: "Long report…", action: "Approve the release?", replies: ["Yes", "No"] };
 
   expect(sendLead?.parameters?.parse(asked)).toEqual(asked);
-  expect(sendLead?.parameters?.safeParse({ ...asked, action: "x".repeat(281) }).success).toBe(
-    false,
-  );
+  const command = `Run:\n\n\`\`\`sh\n${"x".repeat(CHANNEL_ACTION_MAX_LENGTH - 16)}\n\`\`\``;
+  expect(command).toHaveLength(CHANNEL_ACTION_MAX_LENGTH);
+  expect(sendLead?.parameters?.safeParse({ ...asked, action: command }).success).toBe(true);
+  expect(sendLead?.parameters?.safeParse({ ...asked, action: `${command}x` }).success).toBe(false);
   expect(sendMember?.parameters?.parse(asked)).toEqual({ content: "Long report…" });
 });
 

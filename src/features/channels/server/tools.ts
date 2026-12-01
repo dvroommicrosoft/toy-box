@@ -190,7 +190,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
     action: channelActionSchema
       .optional()
       .describe(
-        "What you need from the user, in one or two sentences. Shown apart from the message so it stays visible when a long message is collapsed, and used as the notification text. Setting it flags the message as a request.",
+        'Everything the user must do, self-contained: the exact command in a fenced code block, or the value, link, or choice they need. Never point elsewhere, such as "see above" or "read the message". Markdown, at most 1,000 characters. Shown apart from the message so it stays visible when a long message is collapsed, and its plain text becomes the notification. Keep context and reasoning in the message. Setting it flags the message as a request.',
       ),
     replies: channelRepliesSchema
       .optional()
