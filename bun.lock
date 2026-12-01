@@ -1222,7 +1222,7 @@
 
     "negotiator": ["negotiator@0.6.4", "", {}, "sha512-myRT3DiWPHqho5PrJaIRyaMv2kgYf0mUVgBNOYMuCH5Ki1yEiQaf/ZJuQ62nvpc44wL5WDbTX7yGJi1Neevw8w=="],
 
-    "nitro": ["nitro-nightly@3.0.1-20261111-232659-0f2a7f49", "", { "dependencies": { "crossws": "^0.4.17", "env-runner": "^0.3.11", "h3": "^2.0.8", "ocache": "^0.3.2", "rou3": "^1.0.0", "srvx": "^1.0.8" }, "bin": { "nitro": "dist/cli/index.mjs" } }, "sha512-MoOg/BptnxgPZsHIvJXy4lrlJ+ZRHXlSNvFWLb7+DXgELgESDHPa45mCmfBj38irv4d9F5IK/tFePe7Kl582Rw=="],
+    "nitro": ["nitro-nightly@3.0.1-20261125-025754-925c1355", "", { "dependencies": { "crossws": "^0.4.17", "env-runner": "^0.3.11", "h3": "^2.0.8", "ocache": "^0.3.2", "rou3": "^1.0.0", "srvx": "^1.0.8" }, "bin": { "nitro": "dist/cli/index.mjs" } }, "sha512-thxdXCPm02fWIu2bos5qAbZmYmSh9ZPynHs7eSQTMULRv/ef9uPSLt1hfR2XUn4oubPOTigEl+aUpdtZG7cbtA=="],
 
     "node-releases": ["node-releases@2.0.64", "", {}, "sha512-zAPCKqMcnqs2nGy6nlkm7JduFseiBJy3EXHGLh+8pFR+TxGCBxxiEN21+UROU5CKwX/f4TlUcYjiM+vs/tsyxw=="],
 
