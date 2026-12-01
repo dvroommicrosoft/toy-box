@@ -394,12 +394,13 @@ export class ChannelDatabase {
     });
   }
 
-  /** Appends a user or Agent message. The lead can flag its own message as a request for the user.
-   *  An ID the Channel already has returns that stored message without recording an event. */
+  /** Appends a user or Agent message. The lead can flag its own message as a request for the user,
+   *  and an action makes it one. An ID the Channel already has returns that stored message without
+   *  recording an event. */
   async appendMessage({
     channelId,
     attachments,
-    request,
+    request: flagged,
     replies,
     ...message
   }: Omit<
@@ -410,6 +411,7 @@ export class ChannelDatabase {
     request?: boolean;
     attachments?: string[];
   }) {
+    const request = flagged || message.action !== undefined;
     // A lead's Agent ID is its Channel's ID.
     if (request && !(message.sender.type === "agent" && message.sender.agentId === channelId)) {
       throw new Error("Only the channel lead can request input.");
@@ -896,6 +898,7 @@ async function appendMessage(
     attachments: message.attachments?.length ? JSON.stringify(message.attachments) : null,
     request: message.request ? 1 : 0,
     replies: message.replies ? JSON.stringify(message.replies) : null,
+    action: message.action ?? null,
   };
   await db`INSERT INTO channel_messages ${db(row)}`;
   return {
@@ -1068,6 +1071,7 @@ type ChannelMessageRow = {
   request: number;
   attachments: string | null;
   replies: string | null;
+  action: string | null;
   timestamp: string;
 };
 
@@ -1216,6 +1220,7 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
     sender,
     content: row.content,
     ...(row.request ? { request: true as const } : {}),
+    ...(row.action ? { action: row.action } : {}),
     ...(replies ? { replies } : {}),
     ...(attachments?.length ? { attachments } : {}),
     ...(reactions.length ? { reactions } : {}),

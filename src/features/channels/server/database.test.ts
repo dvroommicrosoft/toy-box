@@ -106,6 +106,37 @@ describe("channel attention", () => {
     ).rejects.toThrow("CHECK constraint failed");
   });
 
+  test("an action makes a lead message a request until the user replies", async () => {
+    const { channels, channel, post } = await setup();
+    const { message } = await channels.appendMessage({
+      id: crypto.randomUUID(),
+      channelId: channel.id,
+      sender: agent(channel.id),
+      content: "A long report.",
+      action: "Approve the release?",
+      replies: ["Yes", "Not yet"],
+    });
+    expect(message).toMatchObject({ request: true, action: "Approve the release?" });
+    expect(await channels.listMessagesAfter(channel.id)).toEqual([message]);
+    expect((await channels.getSnapshot(channel.id, 100))?.request).toEqual(message);
+    expect((await channels.listChannels()).channels[0]?.requestSequence).toBe(message.sequence);
+    expect((await post("Yes.", { type: "user" })).channel.requestSequence).toBeNull();
+  });
+
+  test("only the lead can raise an action", async () => {
+    const { channels, channel } = await setup();
+    const { member } = await channels.createMember(channelAgent(channel.id, "member", "Member"));
+    await expect(
+      channels.appendMessage({
+        id: crypto.randomUUID(),
+        channelId: channel.id,
+        sender: agent(member.id),
+        content: "Done.",
+        action: "Approve the release?",
+      }),
+    ).rejects.toThrow("Only the channel lead can request input.");
+  });
+
   test("catalog attention includes messages outside the loaded window", async () => {
     const { channels, channel, post, complete, ask } = await setup();
     await complete();

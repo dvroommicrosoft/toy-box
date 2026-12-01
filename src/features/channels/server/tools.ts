@@ -7,6 +7,7 @@ import {
   channelIdentitySchema,
   conciseChannelMessageSchema,
   channelPathSchema,
+  channelActionSchema,
   channelRepliesSchema,
   channelReactionKindSchema,
   createChannelMemberInputSchema,
@@ -184,13 +185,18 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .describe(
         "Flags this message as needing the user's decision, context, or action until the user next posts.",
       ),
+    action: channelActionSchema
+      .optional()
+      .describe(
+        "What you need from the user, in one or two sentences. Shown apart from the message so it stays visible when a long message is collapsed, and used as the notification text. Setting it flags the message as a request.",
+      ),
     replies: channelRepliesSchema
       .optional()
       .describe(
-        "Two to four short answers the user can post with one click, such as Yes and Not yet, with your recommendation first. Requires request.",
+        "Two to four short answers the user can post with one click, such as Yes and Not yet, with your recommendation first. Requires request or action.",
       ),
   })
-  .refine(({ request, replies }) => !replies || request, {
+  .refine(({ request, action, replies }) => !replies || request || action, {
     message: "Suggested replies belong to a request.",
   });
 

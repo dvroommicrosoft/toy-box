@@ -7,11 +7,13 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 export const notificationBodyLimit = 400;
 export const notificationWaitingBody = "Your team is waiting for your reply.";
 
-/** Mirrors ChannelKit.NotificationText, including grapheme and word-boundary truncation. */
+/** Mirrors ChannelKit.NotificationText, including grapheme and word-boundary truncation. A
+ *  request's action is what the user must do, so it stands in for the body. */
 export function notificationRequestBody(
-  message: Pick<ChannelConversationMessage, "content" | "attachments">,
+  message: Pick<ChannelConversationMessage, "content" | "attachments" | "action">,
   agents: readonly { name: string }[],
 ): string {
+  if (message.action) return truncateNotificationText(notificationPlainText(message.action));
   const stripped = withoutLeadingMentions(message.content, agents);
   const text = /^(\s*@[a-zA-Z0-9][a-zA-Z0-9-]*[\s,:]*)+$/.test(stripped)
     ? ""

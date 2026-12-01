@@ -135,4 +135,8 @@ export default [
     )
     WHERE id IN (SELECT id FROM owners);
   `,
+  `
+    ALTER TABLE channel_messages
+      ADD COLUMN action TEXT CHECK (action IS NULL OR request = 1);
+  `,
 ];

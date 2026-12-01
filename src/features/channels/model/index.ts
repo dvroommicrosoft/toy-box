@@ -43,6 +43,7 @@ export const conciseChannelMessageSchema = channelMessageContentSchema.max(
   "Channel messages must be at most 3,000 characters. Put durable long-form work in a shared artifact and send a concise summary. Do not split a document across messages.",
 );
 export const channelRepliesSchema = z.array(z.string().trim().min(1).max(80)).min(2).max(4);
+export const channelActionSchema = z.string().trim().min(1).max(280);
 export const channelReactionKindSchema = z.enum(["done", "agree", "celebrate", "love", "laugh"]);
 
 const channelReactionSchema = z
@@ -424,6 +425,8 @@ export type ChannelConversationMessage = ChannelMessageBase & {
   content: string;
   /** The lead asks for the user's response; a later user message acknowledges it. */
   request?: true;
+  /** What a request needs the user to do, shown apart from the body so truncation never hides it. */
+  action?: string;
   /** Suggested answers to a request, which the user can post with one click. */
   replies?: string[];
   attachments?: AttachmentReference[];
@@ -436,6 +439,7 @@ export type ChannelSystemMessage = ChannelMessageBase & {
   attachments?: never;
   reactions?: never;
   request?: never;
+  action?: never;
   replies?: never;
 };
 
