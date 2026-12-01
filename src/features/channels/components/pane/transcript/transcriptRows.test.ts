@@ -206,6 +206,15 @@ describe("agent run entries", () => {
     expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false, false]);
   });
 
+  test("a request whose action carries the ask collapses like the coordination it addresses", () => {
+    const action = "Pick a floor.";
+    const run = runOf([
+      { ...agentPost(1, "lead", undefined, "@engine Which floor?"), request: true, action },
+      { ...agentPost(2, "lead", undefined, "Which floor?"), request: true, action },
+    ]);
+    expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false]);
+  });
+
   test("a request stays pending until a later user message acknowledges it", () => {
     const asked = { ...agentPost(1, "lead"), request: true as const };
     expect(runOf([asked])[0]!.request).toBe("pending");

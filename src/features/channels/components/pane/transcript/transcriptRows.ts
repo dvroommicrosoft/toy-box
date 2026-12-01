@@ -44,7 +44,8 @@ export type AgentRunEntry = {
   request?: ChannelRequestState;
   /** After a run's first message, a header appears only to say something new. */
   showHeader: boolean;
-  /** Coordination between agents recedes; messages for the user and requests stay whole. */
+  /** Coordination between agents recedes; messages for the user and requests without an action
+   *  stay whole. */
   collapsible: boolean;
 };
 
@@ -199,7 +200,8 @@ function agentRunEntry(
     request,
     startsRun: !previous,
     showHeader: !previous || addressee !== previous.addressee || request !== undefined,
-    collapsible: !isForUser(message, addressee),
+    // An action keeps the ask visible below the body, so the body can recede like coordination.
+    collapsible: addressee !== undefined && (!message.request || message.action !== undefined),
   };
 }
 

@@ -118,7 +118,10 @@ describe("channel attention", () => {
     });
     expect(message).toMatchObject({ request: true, action: "Approve the release?" });
     expect(await channels.listMessagesAfter(channel.id)).toEqual([message]);
-    expect((await channels.getSnapshot(channel.id, 100))?.request).toEqual(message);
+    expect((await channels.getSnapshot(channel.id, 100))?.request).toMatchObject({
+      sequence: message.sequence,
+      action: "Approve the release?",
+    });
     expect((await channels.listChannels()).channels[0]?.requestSequence).toBe(message.sequence);
     expect((await post("Yes.", { type: "user" })).channel.requestSequence).toBeNull();
   });

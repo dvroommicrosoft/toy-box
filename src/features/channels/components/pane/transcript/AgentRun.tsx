@@ -3,6 +3,7 @@ import { Check, Reply } from "lucide-react";
 import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMarkdown";
 import type { ChannelAgentIdentity } from "@channels/model";
+import { RequestAction } from "@channels/components/RequestAction";
 import { RequestReplies } from "@channels/components/RequestReplies";
 import { CopyControl } from "@/shared/messages/CopyControl";
 import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
@@ -51,6 +52,8 @@ function AgentMessage({
   const textRef = useRef<HTMLDivElement>(null);
   const { collapsed, clamped, toggle } = useShowMore(textRef, message.content, collapsible);
   const attachments = message.attachments ?? [];
+  // An action holds the ask, its replies, and the waiting outline below the body.
+  const pending = request === "pending" && !message.action;
   const bookmarked = bookmarks.includes(message.sequence);
   // The toolbar shows on hover, or at rest with only the filled toggle while bookmarked.
   const onHover = bookmarked ? "hidden group-focus-within/entry:flex group-hover/entry:flex" : "";
@@ -76,7 +79,7 @@ function AgentMessage({
           <div
             className={cn(
               "relative rounded-xl border bg-secondary-background px-3.5 py-2.5 text-left text-sm",
-              request === "pending" && waitingOutlineClassName,
+              pending && waitingOutlineClassName,
             )}
           >
             <div
@@ -93,7 +96,7 @@ function AgentMessage({
             {toggle && (
               <ShowMore {...toggle} className={cn(clamped && "absolute bottom-2 left-3.5 mt-0")} />
             )}
-            {request === "pending" && message.replies && (
+            {pending && message.replies && (
               <RequestReplies replies={message.replies} onReply={answer} />
             )}
           </div>
@@ -131,6 +134,15 @@ function AgentMessage({
         <div className="mt-2 flex flex-wrap gap-1.5">
           <AttachmentGallery attachments={attachments} variant="filmstrip" />
         </div>
+      )}
+      {message.action && (
+        <RequestAction
+          action={message.action}
+          replies={message.replies}
+          answered={request !== "pending"}
+          onReply={answer}
+          className="mt-2"
+        />
       )}
       <ChannelReactions message={message} className="mt-2" />
     </div>

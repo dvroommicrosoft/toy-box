@@ -1,4 +1,5 @@
 import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMarkdown";
+import { RequestAction } from "@channels/components/RequestAction";
 import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui/preview-card";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
@@ -225,6 +226,7 @@ function InputNeeded({
         align="start"
         className="max-h-72 w-80 overflow-y-auto text-sm"
       >
+        {request.action && <RequestAction action={request.action} className="mb-2" />}
         <AgentMentionMarkdown content={request.content} />
         {request.attachments && (
           <div className="mt-2 flex flex-wrap gap-1">

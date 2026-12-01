@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMarkdown";
+import { RequestAction } from "@channels/components/RequestAction";
 import { RequestReplies } from "@channels/components/RequestReplies";
 import type { ChannelConversationMessage } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
@@ -22,6 +23,7 @@ export function ChannelRequestPreview({
   children: ReactElement;
 }) {
   const { mutate: post } = useMutation(channelMutations.post());
+  const reply = (content: string) => post({ channelId, id: generateUUID(), content });
 
   return (
     <PreviewCard>
@@ -43,11 +45,15 @@ export function ChannelRequestPreview({
             <AttachmentGallery attachments={request.attachments} />
           </div>
         )}
-        {request.replies && (
-          <RequestReplies
+        {request.action ? (
+          <RequestAction
+            action={request.action}
             replies={request.replies}
-            onReply={(content) => post({ channelId, id: generateUUID(), content })}
+            onReply={reply}
+            className="mt-2 bg-popover"
           />
+        ) : (
+          request.replies && <RequestReplies replies={request.replies} onReply={reply} />
         )}
       </PreviewCardContent>
     </PreviewCard>
