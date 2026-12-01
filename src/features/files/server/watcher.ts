@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { SESSION_STORAGE_PATH } from "@sessions/model/constants";
 import { broadcast } from "@workspace/server/events";
+import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
 import { getProcessValue } from "@/shared/server/processState";
 import {
   SESSION_ARTIFACTS_DIRECTORY,
@@ -55,6 +56,7 @@ export class FileWatcher {
       if ([...this.#files.values()].some((other) => dirname(other.path) === directory)) return;
       this.#directories.get(directory)?.close();
       this.#directories.delete(directory);
+      resolveProblems(`files:watch:${directory}`);
     };
   }
 
@@ -65,6 +67,8 @@ export class FileWatcher {
     this.#artifactWatcher = undefined;
     for (const watcher of this.#directories.values()) watcher.close();
     this.#directories.clear();
+    resolveProblems("files:watch");
+    resolveProblems("files:artifacts");
     this.#files.clear();
     this.#artifactObservers.clear();
     this.#pendingFiles.clear();
@@ -90,9 +94,13 @@ export class FileWatcher {
         this.#schedule();
       },
     );
-    this.#artifactWatcher.on("error", (error) =>
-      console.error("Artifact observation failed:", error),
-    );
+    this.#artifactWatcher.on("error", (error) => {
+      console.error("Artifact observation failed:", error);
+      reportProblem("files:artifacts", {
+        source: "Files",
+        message: `Unable to watch session artifacts: ${errorMessage(error)}`,
+      });
+    });
   }
 
   #watchDirectory(directory: string): void {
@@ -103,7 +111,13 @@ export class FileWatcher {
       this.#pendingFiles.add(join(directory, name));
       this.#schedule();
     });
-    watcher.on("error", (error) => console.error(`Unable to watch ${directory}:`, error));
+    watcher.on("error", (error) => {
+      console.error(`Unable to watch ${directory}:`, error);
+      reportProblem(`files:watch:${directory}`, {
+        source: "Files",
+        message: `Unable to watch ${directory}: ${errorMessage(error)}`,
+      });
+    });
     this.#directories.set(directory, watcher);
   }
 
@@ -126,13 +140,24 @@ export class FileWatcher {
       this.#pendingFiles.clear();
       for (const sessionId of this.#pendingSessions) {
         for (const onChange of this.#artifactObservers)
-          void onChange(sessionId).catch((error) =>
-            console.error(`Unable to refresh artifacts for session ${sessionId}:`, error),
+          void onChange(sessionId).then(
+            () => resolveProblems(`files:artifacts:${sessionId}`),
+            (error) => {
+              console.error(`Unable to refresh artifacts for session ${sessionId}:`, error);
+              reportProblem(`files:artifacts:${sessionId}`, {
+                source: "Files",
+                message: `Unable to refresh artifacts for session ${sessionId}: ${errorMessage(error)}`,
+              });
+            },
           );
       }
       this.#pendingSessions.clear();
     }, 25);
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** A file's current state on disk, as the event that publishes it. */
