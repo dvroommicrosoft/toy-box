@@ -282,14 +282,14 @@ export function ComposerInput({
           if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
           const editor = event.currentTarget;
           const range = event.key === "Enter" ? selectedComposerRange(editor) : undefined;
-          const before = range?.collapsed ? composerTextBefore(editor, range) : "";
-          const insideCodeFence = range?.collapsed && isInsideComposerCodeFence(before);
-          onKeyDown?.(event, !!insideCodeFence);
+          const before = range ? composerTextBefore(editor, range) : "";
+          const insideCodeFence = !!range && isInsideComposerCodeFence(before);
+          onKeyDown?.(event, insideCodeFence);
           if (!event.defaultPrevented && event.key === "Enter") {
             event.preventDefault();
             if (insideCodeFence && !event.metaKey && !event.ctrlKey) {
-              const after = range ? composerTextAfter(editor, range) : "";
-              if (before.endsWith("\n") && after.startsWith("\n```"))
+              const after = range?.collapsed ? composerTextAfter(editor, range) : "";
+              if (range?.collapsed && before.endsWith("\n") && after.startsWith("\n```"))
                 leaveCodeFence(editor, before, after);
               else insertAtSelection("\n");
             } else insertAtSelection("\n");
