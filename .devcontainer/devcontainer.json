@@ -1,0 +1,8 @@
+{
+  "name": "toybox",
+  "customizations": {
+    "aitools": {
+      "sandboxSetup": ".devcontainer/sandbox-setup.sh"
+    }
+  }
+}
