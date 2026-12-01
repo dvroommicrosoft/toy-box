@@ -10,6 +10,7 @@ import {
   postChannelMessageInputSchema,
   removeChannelMemberInputSchema,
   resolveUserChannelRequestInputSchema,
+  channelAgentIdentitySchema,
   channelArtifactIdentitySchema,
   channelRoutineIdentitySchema,
   updateChannelMemberInputSchema,
@@ -59,6 +60,12 @@ export const runChannelRoutine = createServerFn({ method: "POST" })
   .validator(channelRoutineIdentitySchema)
   .handler(({ data }): Promise<boolean> =>
     channels.runChannelRoutine(data.channelId, data.routineId),
+  );
+
+export const retryChannelAgent = createServerFn({ method: "POST" })
+  .validator(channelAgentIdentitySchema)
+  .handler(({ data }): Promise<boolean> =>
+    channels.retryChannelAgent(data.channelId, data.agentId),
   );
 
 export const markChannelRead = createServerFn({ method: "POST" })

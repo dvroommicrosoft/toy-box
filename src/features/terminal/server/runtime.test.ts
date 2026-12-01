@@ -158,6 +158,56 @@ function initClient(
   manager.attach(toTerminalPeer(ws), DEFAULT_CLIENT_ID, cols, rows);
 }
 
+describe("TerminalRuntime errors", () => {
+  test("a shell that fails to spawn is reported to the socket and not registered", () => {
+    const manager = new TerminalRuntime({
+      spawnProcess: () => {
+        throw new Error("ENOENT");
+      },
+    });
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => error.mockRestore());
+    const ws = new FakeServerSocket(1);
+    manager.attach(toTerminalPeer(ws), DEFAULT_CLIENT_ID, 80, 24, "/nonexistent");
+
+    expect(ws.controlMessages).toEqual([
+      { type: "error", message: "Unable to start /nonexistent: ENOENT" },
+    ]);
+    expect(ws.closeEvents).toHaveLength(1);
+  });
+
+  test("rejecting a terminal over the limit explains why", () => {
+    const { manager, createWs } = createHarness();
+    for (let i = 0; i < 10; i++) manager.attach(toTerminalPeer(createWs(i)), `c${i}`);
+    const ws = createWs(99);
+    manager.attach(toTerminalPeer(ws), "extra");
+
+    expect(ws.controlMessages).toEqual([
+      { type: "error", message: "Too many terminals are open (10)." },
+    ]);
+    expect(ws.closeEvents).toEqual([{ code: undefined, reason: "max-sessions" }]);
+  });
+
+  test("a failing process wait is reported to the socket", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => error.mockRestore());
+    const manager = new TerminalRuntime({
+      spawnProcess: () => ({
+        kill() {},
+        exited: Promise.reject(new Error("lost")),
+      }),
+    });
+    const ws = new FakeServerSocket(1);
+    manager.attach(toTerminalPeer(ws), DEFAULT_CLIENT_ID);
+    await Bun.sleep(10);
+
+    expect(ws.controlMessages).toContainEqual({
+      type: "error",
+      message: "The terminal stopped unexpectedly: lost",
+    });
+  });
+});
+
 describe("TerminalRuntime", () => {
   describe("common lifecycle scenarios", () => {
     test("creates a new PTY and resumes the same PTY on reconnect", async () => {

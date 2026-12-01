@@ -5,6 +5,7 @@ import * as cli from "./cli";
 import type { ModelInfo } from "../model";
 import * as workspaceSettings from "@workspace/server/state/settings";
 import { DEFAULT_SETTINGS } from "@workspace/model/config/settings";
+import { getProblems } from "@workspace/server/state/problems";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { invokeRoute } from "@/server/testFixtures";
 import { Route as ModelsRoute } from "../routes/v1/models";
@@ -81,9 +82,19 @@ test("failed discovery reports its error without retrying until an update redisc
     ]),
   });
   expect(read).toHaveBeenCalledTimes(1);
-  expect(events.mock.calls).toEqual([[{ type: "providers.changed" }]]);
+  const problem = {
+    id: "provider:codex",
+    source: codexProvider.name,
+    message: "SDK protocol version mismatch",
+  };
+  expect(events.mock.calls).toEqual([
+    [{ type: "problem.reported", problem }],
+    [{ type: "providers.changed" }],
+  ]);
+  expect(getProblems()).toEqual([problem]);
 
   await updateProvider("codex");
+  expect(getProblems()).toEqual([]);
   expect(await getProviderCatalog()).toMatchObject({
     models: [{ ...MODEL, providerName: codexProvider.name }],
     providers: expect.arrayContaining([{ ...codex, status: "ready" }]),

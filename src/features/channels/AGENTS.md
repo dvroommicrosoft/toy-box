@@ -104,7 +104,7 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
   owns the rest of the path. A system message has no sender and records one typed change. Agent
   senders retain only their stable Worker ID, so deleting a member preserves prior content while the
   UI presents a deleted identity. A lead's message may be a request, which may also carry an `action`,
-  up to 280 characters saying what the user must do, and `replies`, two to four labels of up to 80
+  up to 1,000 characters of Markdown holding everything the user must do, such as the exact command, and `replies`, two to four labels of up to 80
   characters that become one-tap answers. An action makes the message a request.
 - `ChannelReaction` is one agent's durable acknowledgement or sentiment on a user or agent message.
   It does not wake anyone or advance message sequence.
@@ -269,6 +269,9 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
 - `server/pushServers.ts` keeps one stdio connection per server for each Channel with a directory,
   from startup and from creating or editing the Channel, until the directory changes or the Channel
   is deleted. It runs in the Channel's directory, which also resolves relative `cwd` and `./` args.
+- A server that fails to start, or an unreadable config, is reported as a workspace problem
+  (`channel-push:<channelId>:<server|config>`) with the server's stderr tail; connecting it, or
+  closing the Channel's servers, resolves it.
 - Each event wakes the lead with a `channel_push_event` naming its server, body, and identifier
   meta, coalesced like any wake. The lead alone receives the server's tools, proxied over that same
   connection as `<server>_<tool>` and deferred rather than always loaded, so the server sees one
@@ -354,7 +357,14 @@ clears active status and its projected activity reaction, or leaves a waiting st
 with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn.
 A turn that ends in an error, a provider refusal included, appends an `agent_turn_failed` system
 message, sets an `error` status naming it, and sends an error push; the agent's next run clears
-that status.
+that status. A wake that can't start the agent, as when its provider's CLI isn't on the server's
+PATH, fails its turn the same way, and so does a lead's or member's first start. Its worker stays
+without a provider session, so its next wake starts it with its first message instead of
+delivering one. Repeated failures with the same error leave the status unchanged
+and append nothing more. A failed wake never advances the agent's read position, so retrying it,
+which wakes it as a user message would, delivers every message that arrived meanwhile. A push
+server's event isn't stored, so a lead that can't receive one fails its turn with an error that
+names the server whose event was lost.
 
 ## Server
 
@@ -471,6 +481,9 @@ editor, mention completion, and routine actions:
   available; it describes a model choice, not permission to clear an override.
 - `POST …/routines/:routineId/run` wakes the lead with that routine now, and
   `DELETE …/routines/:routineId` removes it (204, or 404 when it is already gone).
+- `POST …/agents/:agentId/retry` wakes the lead or a member of the routed Channel again after a
+  failed wake or turn (204, or 404 when it isn't on that Channel's team). A wake that fails again
+  answers 500 and keeps its `error` status.
 - `DELETE …/artifacts/:artifactId` removes a shared artifact (204, or 404 when it is not shared).
   Clients percent-encode the id, since it contains `/` and `:`, for example
   `machine%3A%2Ftmp%2Fnotes.md`.
@@ -510,8 +523,10 @@ A visible pane subscribes to a `ChannelState` through one streamed Query: the fi
 supplies the snapshot, and later connections resume the cached revision. TanStack Query owns the
 cached view, stream request, cancellation, and retries through `streamedQuery` with append
 semantics. `stream.ts` adapts the public SSE endpoint into an async generator; each attempt reads
-the latest cached revision, and unexpected EOF retries. Workspace deletion retires the detail query
-and removes closed panes.
+the latest cached revision, and unexpected EOF retries. A failed attempt records its error as the
+cached view's `connectionError` until the next arrival, so the pane shows that it is reconnecting
+rather than silently showing stale content; the server logs the cause and sends no detail.
+Workspace deletion retires the detail query and removes closed panes.
 
 `reduceChannelState` applies the complete public protocol: messages derive metadata and attention,
 quiet events replace tasks, model, and read state, and `resumed` leaves the state unchanged. The
@@ -624,6 +639,9 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   during reading are never marked. A flagged question is marked until a user message references it
   or a `request_resolved` closes it. The activity row shows working agents; waiting shows in the
   overview, since a request already marks what the user needs to answer.
+- Beside the composer's audience, each agent in an `error` status shows its name and error with a
+  Retry button, until the agent next runs. The status lives in Worker metadata, so it survives a
+  reload.
 - The composer docks Sessions' [`ComposerTray`](../sessions/components/outputs/ComposerTray.tsx)
   for bookmarks and shared artifacts, newest first, plus the tasks and preview. URL previews show a
   sandboxed iframe on hover and open in a new tab. Screen previews show a passive live canvas and

@@ -36,7 +36,9 @@ here. No additional OpenAI npm SDK or Toy Box login is required.
   without its image; the local app-server keeps them inline.
   Failed turns project their `Turn.error.message` through the same `turn/completed` case
   live and during history replay. Retrying `error` notifications are not transcript
-  failures; the final `turn/completed` outcome is authoritative.
+  failures; the final `turn/completed` outcome is authoritative. A session that fails outside a
+  turn, when the app-server closes or a terminal tool's interrupt fails, ends with that error's
+  message, so the transcript shows why instead of a generic error.
 - `protocol/index.ts` is the checked-in Apache-2.0 upstream protocol generated against CLI
   0.170.0. Run `bun src/features/providers/server/codex/protocol/generate.ts` after a deliberate protocol
   upgrade and verify changed methods against the installed CLI. The generator formats its own output.

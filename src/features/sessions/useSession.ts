@@ -77,7 +77,12 @@ export function useSession(
     ),
   );
   // A hidden pane stops watching, which ends the subscription once nothing else watches.
-  const { data, error } = useQuery({ ...sessionQuery, enabled: !isDraft, subscribed: isVisible });
+  // A failed subscription keeps the state it reached, and `error` says why it stopped.
+  const { data, error, refetch } = useQuery({
+    ...sessionQuery,
+    enabled: !isDraft,
+    subscribed: isVisible,
+  });
   const state = data ?? draftState;
   const hasLoadedSessionState = isDraft || data !== undefined;
   // A run's `end` settles the pane before the shared activity that announced it.
@@ -132,15 +137,14 @@ export function useSession(
     ...sessionMutations.deliverMessage(sessionId),
     // Query runs this before the delivery settles, so the session's subscription
     // resumes on the rolled-back state.
-    onError: (error, { message }) => {
+    onError: (_error, { message }) => {
       const turn = unsentTurn.current;
       if (turn?.clientId !== message.clientId) {
         applyEvent({ type: "message_cancelled", clientId: message.clientId });
         return;
       }
       // The server never took the turn. Drop its optimistic message and hand
-      // it back to the sender.
-      console.error("Send error:", error);
+      // it back to the sender, whose composer shows why.
       update((current) => joinPreviousMessages(current, turn.state));
       if (turn.isDraft) {
         void repairFailedDraft(queryClient, sessionId);
@@ -231,6 +235,8 @@ export function useSession(
     isStreaming,
     hasLoadedSessionState,
     error,
+    /** Subscribes again from the state the detail reached. */
+    reconnect: () => void refetch(),
     setModel,
     stop,
     sendMessage,

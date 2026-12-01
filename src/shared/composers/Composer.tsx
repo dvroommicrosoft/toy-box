@@ -109,6 +109,11 @@ export function Composer<Item extends CompletionItem>({
             }
           }}
         />
+        {draft.error && (
+          <p role="alert" className="w-full px-3 pb-2 text-xs text-destructive">
+            Not sent: {draft.error}
+          </p>
+        )}
         <InputGroupAddon align="block-end" className="relative justify-between px-2 pt-0 pb-2">
           <TypingEffect value={draft.value} />
           <div className="relative flex min-w-0 items-center gap-1">

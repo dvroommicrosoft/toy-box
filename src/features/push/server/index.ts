@@ -6,6 +6,7 @@ import type {
   TopicSubscription,
   UpdateEvent,
 } from "@push/model";
+import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
 import { getStateDatabase } from "@/server/database";
 import { getProcessValue } from "@/shared/server/processState";
 import { SerialTaskQueue } from "@/shared/serialTaskQueue";
@@ -25,6 +26,9 @@ type Topic = {
 };
 type TopicListener = (topic: string, active: boolean) => void;
 type BadgeSource = { topics: readonly string[]; count: () => Promise<number | undefined> };
+// Consecutive failed sends to one install before it shows as a workspace problem, so a single
+// relay hiccup stays quiet while a relay outage or a broken install becomes visible.
+const persistentFailureCount = 3;
 const runtime = getProcessValue<{
   service?: PushService;
   listeners: Set<TopicListener>;
@@ -83,6 +87,7 @@ export class PushService {
   private stopped = false;
   private badge?: BadgeSource;
   private readonly badgeSent = new Map<string, number>();
+  private readonly failures = new Map<string, number>();
 
   constructor(
     db: Bun.SQL,
@@ -160,6 +165,8 @@ export class PushService {
     for (const topic of this.topics.keys()) this.interest(topic, false);
     this.topics.clear();
     this.badgeSent.clear();
+    this.failures.clear();
+    resolveProblems("push");
     delete this.badge;
   }
 
@@ -189,6 +196,9 @@ export class PushService {
     }
     const active = new Set(this.badgeSubscriptions().keys());
     for (const key of this.badgeSent.keys()) if (!active.has(key)) this.badgeSent.delete(key);
+    const installs = new Set(subscriptions.map((subscription) => subscription.registrationID));
+    for (const registrationID of this.failures.keys())
+      if (!installs.has(registrationID)) this.recover(registrationID);
   }
 
   private async notify(topic: string, event: NotificationEvent, createdAt: number): Promise<void> {
@@ -196,7 +206,7 @@ export class PushService {
     for (const subscription of await this.store.subscriptions()) {
       if (this.stopped) return;
       if (subscription.topic !== topic || subscription.pushType !== "alert") continue;
-      await this.send({
+      await this.send(subscription, {
         token: subscription.token,
         environment: subscription.environment,
         pushType: "alert",
@@ -239,7 +249,7 @@ export class PushService {
     for (const [key, subscription] of this.badgeSubscriptions(await this.store.subscriptions())) {
       if (this.stopped) return;
       if (this.badgeSent.get(key) === badge) continue;
-      const sent = await this.send({
+      const sent = await this.send(subscription, {
         token: subscription.token,
         environment: subscription.environment,
         pushType: "alert",
@@ -276,7 +286,7 @@ export class PushService {
       let delivered = false;
       for (const subscription of current.subscriptions) {
         if (subscription.pushType !== "liveactivity") continue;
-        const sent = await this.send({
+        const sent = await this.send(subscription, {
           token: subscription.token,
           environment: subscription.environment,
           pushType: "liveactivity",
@@ -296,19 +306,44 @@ export class PushService {
     if (ended) await this.reload();
   }
 
-  private async send(message: APNsMessage): Promise<boolean> {
+  private async send(subscription: TopicSubscription, message: APNsMessage): Promise<boolean> {
+    let failure: string;
     try {
       const { status, reason } = await this.sender.send(message);
-      if (status === 200) return true;
+      if (status === 200) {
+        this.recover(subscription.registrationID);
+        return true;
+      }
       console.error("APNs rejected push:", status, reason);
       if (status === 410 || (status === 400 && reason === "BadDeviceToken")) {
         await this.store.pruneToken(message);
         await this.reload();
+        return false;
       }
+      failure = reason === undefined ? `HTTP ${status}` : `HTTP ${status} ${reason}`;
     } catch (error) {
       console.error("Failed to deliver push:", error);
+      failure = error instanceof Error ? error.message : String(error);
     }
+    this.fail(subscription.registrationID, failure);
     return false;
+  }
+
+  /** Token pruning is the expected end of an install, so only other failures count. */
+  private fail(registrationID: string, failure: string): void {
+    if (this.stopped) return;
+    const count = (this.failures.get(registrationID) ?? 0) + 1;
+    this.failures.set(registrationID, count);
+    if (count < persistentFailureCount) return;
+    reportProblem(`push:${registrationID}`, {
+      source: "Push notifications",
+      message: `Pushes to a registered device keep failing (install ${registrationID.slice(0, 8)}): ${failure}`,
+    });
+  }
+
+  private recover(registrationID: string): void {
+    if (!this.failures.delete(registrationID)) return;
+    resolveProblems(`push:${registrationID}`);
   }
 
   private scheduleFlush(): void {

@@ -5,14 +5,19 @@ import { join } from "node:path";
 import {
   channelPushServerAgentConfiguration,
   closeAllChannelPushServers,
+  closeChannelPushServers,
   PUSH_SERVER_CONFIG_PATH,
   pushEventMeta,
   pushServerToolName,
   readPushServerDefinitions,
   type PushServerEvent,
 } from "./pushServers";
+import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 
-afterEach(() => closeAllChannelPushServers());
+afterEach(async () => {
+  await closeAllChannelPushServers();
+  resolveProblems("channel-push");
+});
 
 async function channelDirectory(config: unknown) {
   const directory = await mkdtemp(join(tmpdir(), "toybox-push-servers-"));
@@ -133,6 +138,41 @@ test("a server that failed to start is retried by the next call", async () => {
     await channelPushServerAgentConfiguration(channel, () => {});
     await channelPushServerAgentConfiguration(channel, () => {});
     expect(logged).toHaveBeenCalledTimes(2);
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+test("a failed start becomes a workspace problem that closing the channel's servers clears", async () => {
+  const directory = await channelDirectory({
+    servers: {
+      broken: {
+        command: process.execPath,
+        args: ["-e", "console.error('token refused'); process.exit(40)"],
+      },
+    },
+  });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await channelPushServerAgentConfiguration({ id: "channel-4", directory }, () => {});
+    const problems = getProblems().filter(({ id }) => id.startsWith("channel-push:channel-4:"));
+    expect(problems.map(({ id }) => id)).toEqual(["channel-push:channel-4:broken"]);
+    expect(problems[0]!.message).toContain("token refused");
+    await closeChannelPushServers("channel-4");
+    expect(getProblems().filter(({ id }) => id.startsWith("channel-push:channel-4"))).toEqual([]);
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+test("an unreadable config becomes a workspace problem", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toybox-push-servers-"));
+  await mkdir(join(directory, ".toy-box"), { recursive: true });
+  await writeFile(join(directory, PUSH_SERVER_CONFIG_PATH), "{not json");
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await channelPushServerAgentConfiguration({ id: "channel-5", directory }, () => {});
+    expect(getProblems().map(({ id }) => id)).toContain("channel-push:channel-5:config");
   } finally {
     logged.mockRestore();
   }

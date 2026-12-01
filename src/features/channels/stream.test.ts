@@ -120,6 +120,20 @@ test("unexpected EOF reconnects from the last applied revision", async () => {
   expect(retried.url).toBe("/api/v1/channels/channel?after=102");
 });
 
+test("a lost connection marks the cached view until the next arrival", async () => {
+  const stream = openStream();
+  const first = await stream.nextConnection();
+  first.send({ type: "snapshot", state: snapshot });
+  await stream.waitFor((view) => view?.revision === 101);
+  expect(stream.view()!.connectionError).toBeUndefined();
+  first.end();
+  const retried = await stream.nextConnection();
+  expect(stream.view()!.connectionError).toBe("The Channel connection closed.");
+  retried.send({ type: "resumed" });
+  await stream.waitFor((view) => view?.arrival.id === 2);
+  expect(stream.view()!.connectionError).toBeUndefined();
+});
+
 type Connection = {
   url: string;
   send(event: ChannelSubscriptionEvent): void;

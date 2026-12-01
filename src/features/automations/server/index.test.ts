@@ -2,6 +2,7 @@ import { describe, expect, onTestFinished, setSystemTime, spyOn, test } from "bu
 import { openTestDatabase } from "@/server/testFixtures";
 import * as sessions from "@sessions/server/runtime";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
+import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 import type { SessionCompletion } from "@sessions/model";
 import type { WorkspaceEvent } from "@workspace/model/events";
 import type { AutomationOptions } from "../model";
@@ -126,6 +127,67 @@ describe("automation lifecycle", () => {
     expect(await runAutomation(automation.id)).toEqual({ sessionId: automation.id, started: true });
   });
 
+  test("shows a failed start as the automation's problem until a run starts", async () => {
+    const { database, recreate } = await setup();
+    const automation = await database.create(options);
+    recreate.mockRejectedValueOnce(new Error("Model unavailable"));
+
+    await expect(runAutomation(automation.id)).rejects.toThrow("Model unavailable");
+    expect(getProblems()).toEqual([
+      {
+        id: `automation:${automation.id}`,
+        source: 'Automation "Daily summary"',
+        message: "Could not start: Model unavailable",
+      },
+    ]);
+
+    await runAutomation(automation.id);
+    expect(getProblems()).toEqual([]);
+  });
+
+  test("shows a failed run as the automation's problem until it is deleted", async () => {
+    const { database, completion, released } = await setup();
+    const automation = await database.create(options);
+    await runAutomation(automation.id);
+
+    completion.resolve({ status: "failed", error: "Rate limited" });
+    await released.promise;
+    expect(getProblems()).toEqual([
+      {
+        id: `automation:${automation.id}`,
+        source: 'Automation "Daily summary"',
+        message: "Last run failed: Rate limited",
+      },
+    ]);
+
+    await deleteAutomation(automation.id);
+    expect(getProblems()).toEqual([]);
+  });
+
+  test("shows a failed scheduler tick as a problem until a tick succeeds", async () => {
+    await setup();
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const claimDue = spyOn(AutomationDatabase.prototype, "claimDue").mockRejectedValueOnce(
+      new Error("database is locked"),
+    );
+    onTestFinished(() => {
+      log.mockRestore();
+      claimDue.mockRestore();
+    });
+
+    await runSchedulerTick();
+    expect(getProblems()).toEqual([
+      {
+        id: "automation-scheduler",
+        source: "Automation scheduler",
+        message: "Could not claim due automations: database is locked",
+      },
+    ]);
+
+    await runSchedulerTick();
+    expect(getProblems()).toEqual([]);
+  });
+
   test("publishes due claims, continues after a failed start, and never redispatches a claim", async () => {
     const { database, events, recreate, completion } = await setup();
     const log = spyOn(console, "error").mockImplementation(() => {});
@@ -188,6 +250,8 @@ async function setup() {
   });
 
   onTestFinished(async () => {
+    resolveProblems("automation");
+    resolveProblems("automation-scheduler");
     unsubscribe();
     deleteSession.mockRestore();
     running.mockRestore();

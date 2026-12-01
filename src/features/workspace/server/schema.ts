@@ -7,4 +7,12 @@ export default [
       value TEXT NOT NULL CHECK (json_valid(value))
     );
   `,
+  `
+    CREATE TABLE IF NOT EXISTS drafts (
+      key        TEXT PRIMARY KEY,
+      text       TEXT NOT NULL,
+      origin     TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `,
 ];

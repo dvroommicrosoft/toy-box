@@ -1,5 +1,6 @@
 import { areSettingsEqual, DEFAULT_SETTINGS, type Settings } from "../config/settings";
 import type { WorkspaceEvent } from "../events";
+import { sameProblem, type WorkspaceProblem } from "./problems";
 import { sameSavedDraft, type DraftKey, type SavedDrafts } from "./drafts";
 
 /** The complete shared workspace projection assembled by the server and reduced by clients. */
@@ -8,6 +9,8 @@ export type WorkspaceState = {
   /** Each composer's unsent text, shared across clients. */
   drafts: SavedDrafts;
   environment: WorkspaceEnvironment;
+  /** Server-wide failures the user can act on, such as a missing provider CLI. */
+  problems: WorkspaceProblem[];
   /** The release a restart would run, or null when no package manager owns this install. */
   installedVersion: string | null;
 };
@@ -24,6 +27,7 @@ export function createEmptyWorkspaceState(): WorkspaceState {
     settings: DEFAULT_SETTINGS,
     drafts: {},
     environment: { voiceEnabled: false, computerName: "" },
+    problems: [],
     installedVersion: null,
   };
 }
@@ -46,6 +50,26 @@ export function reduceWorkspaceState(state: WorkspaceState, event: WorkspaceEven
       return sameSavedDraft(state.drafts[event.key], event.draft)
         ? state
         : { ...state, drafts: { ...state.drafts, [event.key]: event.draft } };
+    case "problem.reported": {
+      if (
+        sameProblem(
+          state.problems.find((problem) => problem.id === event.problem.id),
+          event.problem,
+        )
+      )
+        return state;
+      return {
+        ...state,
+        problems: [
+          ...state.problems.filter((problem) => problem.id !== event.problem.id),
+          event.problem,
+        ],
+      };
+    }
+    case "problem.resolved":
+      return state.problems.some((problem) => problem.id === event.id)
+        ? { ...state, problems: state.problems.filter((problem) => problem.id !== event.id) }
+        : state;
     case "session.upserted":
       return event.session.sessionType === "hyper" &&
         state.settings.hyperSessionId !== event.session.id

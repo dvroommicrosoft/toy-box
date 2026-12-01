@@ -131,9 +131,7 @@ test("fails the detail when its opening subscription finds no session", async ()
   expect(session.query().state.error?.message).toContain("Session not found");
 });
 
-test("a later subscription that fails before any event ends quietly and keeps the session's state", async () => {
-  const errors = spyOn(console, "error").mockImplementation(() => {});
-  onTestFinished(() => errors.mockRestore());
+test("a later subscription that fails before any event fails the detail and keeps its state", async () => {
   const session = watchSession();
   await openIdle(session);
 
@@ -141,15 +139,26 @@ test("a later subscription that fails before any event ends quietly and keeps th
   (await session.connections.next()).fail();
   await settle();
   expect(session.query().state).toMatchObject({
-    status: "success",
+    status: "error",
     fetchStatus: "idle",
-    error: null,
+    error: { message: "The connection dropped." },
     data: { revision: 4 },
   });
 
   session.setActivity({ status: "running", since: 2 });
   await settle();
   expect(session.connections.count).toBe(2);
+
+  void session
+    .query()
+    .fetch()
+    .catch(() => {});
+  const resumed = await session.connections.next();
+  expect(resumed.url).toBe("/api/sessions/session?after=4");
+  resumed.send({ type: "resumed" });
+  resumed.end();
+  await settle();
+  expect(session.query().state).toMatchObject({ status: "success", error: null });
 });
 
 test("waits for this client's delivery, and drops a snapshot that one started during", async () => {

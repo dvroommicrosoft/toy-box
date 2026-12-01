@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { useSessionsActivity } from "@sessions/useSessionActivity";
 import { executeCommand } from "@/shared/commands/command";
 import { useCommand } from "@/shared/commands/CommandProvider";
+import { ProblemsIndicator } from "./ProblemsIndicator";
 import { BrowseMenu, HyperMenu, TerminalToggle } from "./SidebarActions";
 
 export function SidebarFooter({
@@ -55,6 +56,7 @@ export function SidebarFooter({
         </Tooltip>
       </div>
       <div className="flex items-center gap-3">
+        <ProblemsIndicator />
         <HyperMenu side="top" />
         <BrowseMenu side="top" />
         <TerminalToggle />

@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { z } from "zod";
 import type { Tool } from "@sessions/server/tools/definition";
+import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
 import { sharedMap } from "@/shared/server/processState";
 
 // A Channel's directory can name push servers: MCP servers that speak Claude Code's channel
@@ -147,12 +148,14 @@ export async function channelPushServerAgentConfiguration(
 export async function closeChannelPushServers(channelId: string): Promise<void> {
   const current = connections.get(channelId);
   connections.delete(channelId);
+  resolveProblems(`channel-push:${channelId}`);
   if (current) await closeConnections(current);
 }
 
 export async function closeAllChannelPushServers(): Promise<void> {
   const all = [...connections.values()];
   connections.clear();
+  resolveProblems("channel-push");
   await Promise.all(all.map(closeConnections));
 }
 
@@ -166,13 +169,26 @@ async function connectAll(
     definitions = readPushServerDefinitions(directory);
   } catch (error) {
     console.error(`Channel ${channelId}: unreadable push server config in ${directory}:`, error);
+    reportProblem(`channel-push:${channelId}:config`, {
+      source: `Channel ${channelId} push servers`,
+      message: `Unreadable ${PUSH_SERVER_CONFIG_PATH} in ${directory}: ${errorText(error)}`,
+    });
     return { live: [], complete: false };
   }
+  resolveProblems(`channel-push:${channelId}:config`);
   const settled = await Promise.allSettled(
     definitions.map((definition) => connect(channelId, definition, onEvent)),
   );
   const live = settled.flatMap((result, index) => {
-    if (result.status === "fulfilled") return [result.value];
+    const problemId = `channel-push:${channelId}:${definitions[index]!.name}`;
+    if (result.status === "fulfilled") {
+      resolveProblems(problemId);
+      return [result.value];
+    }
+    reportProblem(problemId, {
+      source: `Push server ${definitions[index]!.name} (channel ${channelId})`,
+      message: errorText(result.reason),
+    });
     console.error(
       `Channel ${channelId}: push server ${definitions[index]!.name} failed to start:`,
       result.reason,
@@ -180,6 +196,10 @@ async function connectAll(
     return [];
   });
   return { live, complete: live.length === definitions.length };
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 const STDERR_TAIL_LENGTH = 2000;

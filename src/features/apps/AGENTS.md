@@ -56,7 +56,9 @@ registering anything.
 ## Definition lifecycle
 
 At startup, the registry discovers structurally valid definition files without
-compiling their bundles. Registration reads the existing files, validates the state
+compiling their bundles. A definition folder it cannot read or parse is skipped and
+reported as the workspace problem `app-definition:<id>`, which a later successful read
+(registration) or uninstall resolves. Registration reads the existing files, validates the state
 schema and default, typechecks the TSX against the schema-derived `useApp()` type,
 and compiles the complete candidate. Only then does it make the content-derived
 revision active and emit `app.registered`. Invalid or partially edited files never

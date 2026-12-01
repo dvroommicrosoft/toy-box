@@ -176,11 +176,18 @@ export function useFile(file: WorkspaceFile, mode: WorkspaceFileMode): Workspace
   const connection = useSelector(workspaceConnection);
   const watching = connection !== null && read.isSuccess;
   const watch = useEffectEvent((connection: string) => watchFile({ data: { connection, file } }));
+  const [failedWatch, setFailedWatch] = useState<{ key: string; message: string } | null>(null);
+  const watchKey = `${connection}:${fileId}`;
+  const watchFailure = failedWatch?.key === watchKey ? failedWatch.message : null;
 
   useEffect(() => {
     if (!watching) return;
     const watched = watch(connection).catch((error) => {
       console.error("Unable to watch this file:", error);
+      setFailedWatch({
+        key: `${connection}:${fileId}`,
+        message: error instanceof Error ? error.message : String(error),
+      });
     });
     void watched.then((result) => result && applyWorkspaceEvent(queryClient, result.change));
     return () => {
@@ -207,7 +214,9 @@ export function useFile(file: WorkspaceFile, mode: WorkspaceFileMode): Workspace
             ? "Unable to save this file."
             : read.isError
               ? "Unable to load this file."
-              : null,
+              : watchFailure !== null
+                ? `Changes made outside this tab won't show: ${watchFailure}`
+                : null,
     save,
     flush,
     workers,

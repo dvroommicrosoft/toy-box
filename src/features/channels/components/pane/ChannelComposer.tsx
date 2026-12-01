@@ -5,6 +5,7 @@ import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui
 import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { useImperativeHandle, useState, type RefObject } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { CircleAlert } from "lucide-react";
 import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletionMenu";
 import { agentCompletionSource } from "@channels/components/agents/agentCompletionSource";
@@ -42,6 +43,8 @@ export type ChannelComposerHandle = {
   replyToRequest: (sequence: number) => void;
   /** Begins a mention, so its menu can address or add an agent. */
   mention: () => void;
+  /** Answers a request without touching the draft; a failure shows in the composer. */
+  answer: (sequence: number, content: string) => void;
 };
 
 export function ChannelComposer({
@@ -68,7 +71,7 @@ export function ChannelComposer({
   const requests = state?.requests ?? [];
   const needsReply = channel ? channelHasPendingRequest(channel) : false;
   const [answeringRequestSequence, setAnsweringRequestSequence] = useState<number>();
-  const { lead, members, agents, bookmarks } = useChannelPane();
+  const { lead, members, agents, bookmarks, presence } = useChannelPane();
   const artifacts = channelArtifactsNewestFirst(state?.artifacts ?? []).map(
     ({ file, title, sharedAt }) => ({ file, label: title, time: Date.parse(sharedAt) }),
   );
@@ -85,6 +88,8 @@ export function ChannelComposer({
     },
     disabled: !state,
   });
+  const answer = (sequence: number, content: string) =>
+    void draft.track(onSubmit({ content, answersRequestSequence: sequence }));
   const createMember = useMutation(channelMutations.createMember());
   // Delivery resolves the same audience, so this is exactly who the message will wake.
   const audience = resolveChannelAudience({
@@ -110,6 +115,7 @@ export function ChannelComposer({
       draft.setValue(value === "" || /\s$/.test(value) ? `${value}@` : `${value} @`);
       draft.focus();
     },
+    answer,
   }));
 
   const checklist = useChannelTaskItems({
@@ -166,17 +172,25 @@ export function ChannelComposer({
               Replying to question #{answeringRequestSequence} · Clear
             </button>
           )}
+          {agents.map((agent) => {
+            const status = presence[agent.id];
+            return (
+              status?.state === "error" && (
+                <AgentFailed
+                  key={agent.id}
+                  channelId={channelId}
+                  agent={agent}
+                  reason={status.text}
+                />
+              )
+            );
+          })}
           {requests.map((request) => (
             <InputNeeded
               key={request.sequence}
               request={request}
               onShow={() => onShowMessage(request.sequence)}
-              onAnswer={(content) =>
-                void onSubmit({
-                  content,
-                  answersRequestSequence: request.sequence,
-                }).catch(console.error)
-              }
+              onAnswer={(content) => answer(request.sequence, content)}
             />
           ))}
         </>
@@ -237,6 +251,40 @@ function ChannelAudience({
       </TooltipTrigger>
       <TooltipContent sideOffset={6}>{summary}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/** An agent whose last wake or turn failed, which stays until it next runs. Its messages stay
+ *  unread, so a retry that starts it delivers them all. */
+function AgentFailed({
+  channelId,
+  agent,
+  reason,
+}: {
+  channelId: string;
+  agent: ChannelAgent;
+  reason: string;
+}) {
+  const retry = useMutation(channelMutations.retryAgent(channelId));
+  const summary = `${agent.name} couldn't run: ${reason}`;
+
+  return (
+    <span
+      role="alert"
+      title={summary}
+      className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-destructive/10 pr-0.5 pl-2 text-xs text-destructive"
+    >
+      <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+      <span className="max-w-80 truncate">{summary}</span>
+      <button
+        type="button"
+        disabled={retry.isPending}
+        onClick={() => retry.mutate(agent.id)}
+        className="shrink-0 rounded-full px-1.5 py-0.5 font-medium hover:bg-destructive/10 disabled:opacity-50"
+      >
+        {retry.isPending ? "Retrying…" : "Retry"}
+      </button>
+    </span>
   );
 }
 

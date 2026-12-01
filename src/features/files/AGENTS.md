@@ -55,7 +55,10 @@ counted per `WorkspaceFile` address, so any number of tabs watching it still yie
 watcher reports about the files it holds. `watchFile` adds a lease and attaches it to the tab's
 workspace connection, so unmounting releases it through Workspace's `releaseLease` and closing the
 tab releases it with the connection. It replies with the file's current state so a write between
-the initial read and the watch is still observed. File changes are
+the initial read and the watch is still observed. Watch failures are never only logged: a failed
+`watchFile` shows in the pane's `error` (the editor banner), and a watcher `error` event or failed
+artifact refresh is a workspace problem (`files:watch:<directory>`, `files:artifacts`,
+`files:artifacts:<sessionId>`) resolved when the watcher is released or the refresh succeeds. File changes are
 at-most-once hints like every other workspace event: [`cache.ts`](cache.ts) rereads only the file
 whose query a change names, and only when its timestamp is news to that tab.
 

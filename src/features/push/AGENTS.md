@@ -29,6 +29,9 @@ key or required settings. `TOY_BOX_PUSH_RELAY_URL` optionally selects another re
 The sender builds Apple's headers and payload at `/{environment}/3/device/{token}` on that relay.
 The relay adds only its credential and pinned topic, returning Apple's response unchanged.
 Relay failures are 404 or Cloudflare's 5xx, never token-pruning reasons. Transport errors stay failures, not deliveries.
+Three failed sends in a row to one install, other than token pruning, report the workspace problem
+`push:<registrationID>` with the last status or transport error. Its next successful send, or the
+install losing its last subscription, resolves it; stopping Push resolves them all.
 Alerts carry display-ready channel names and request/completion text, the requester's Reply handle,
 a request's suggested replies, and registration-qualified channel threads. Their text and Live
 Activity content pass through the relay and Apple without application-level encryption, as

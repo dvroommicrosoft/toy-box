@@ -188,7 +188,25 @@ export class ScreenRuntime {
         if (this.#captures.get(capture.screenId) !== capture) return;
         return helper.resize(capture.screenId, captureSize(capture));
       })
-      .catch(logError);
+      .catch((error) => {
+        logError(error);
+        this.#tell(capture, "Unable to resize this screen", error);
+      });
+  }
+
+  /** Tells a capture's viewers about a failure that would otherwise only be logged. */
+  #tell(capture: Capture, what: string, error: unknown): void {
+    const message: ScreenServerMessage = {
+      type: "error",
+      message: `${what}: ${error instanceof Error ? error.message : String(error)}`,
+    };
+    for (const { peer } of capture.viewers.values()) {
+      try {
+        peer.send(JSON.stringify(message));
+      } catch (sendError) {
+        logError(sendError);
+      }
+    }
   }
 
   /** Ends a capture: its viewers learn why and close, and the helper stops it. */
@@ -199,7 +217,10 @@ export class ScreenRuntime {
     capture.status = "ended";
     capture.reason = reason;
     if (this.#controller?.screenId === screenId)
-      this.releaseControl(screenId, this.#controller.viewerId).catch(logError);
+      this.releaseControl(screenId, this.#controller.viewerId).catch((error) => {
+        logError(error);
+        this.#tell(capture, "Unable to release control", error);
+      });
     for (const viewer of capture.viewers.values()) {
       this.#sendState(capture, viewer);
       viewer.peer.close();
@@ -236,7 +257,10 @@ export class ScreenRuntime {
       capture.reason = event.reason;
       // A paused screen can't take input, so its controller lets go.
       if (event.status === "paused" && this.#controller?.screenId === capture.screenId)
-        this.releaseControl(capture.screenId, this.#controller.viewerId).catch(logError);
+        this.releaseControl(capture.screenId, this.#controller.viewerId).catch((error) => {
+          logError(error);
+          this.#tell(capture, "Unable to release control", error);
+        });
       for (const viewer of capture.viewers.values()) this.#sendState(capture, viewer);
     }
   }

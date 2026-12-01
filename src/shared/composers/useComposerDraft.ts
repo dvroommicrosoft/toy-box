@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Attachment } from "@/shared/attachments/model";
 import { useViewport } from "@/shared/hooks/useViewport";
 import { useAttachments } from "./attachments/useAttachments";
@@ -7,7 +7,8 @@ import type { ComposerInputHandle } from "./input/ComposerInput";
 /** What a composer sends: the draft's trimmed text and its images. */
 export type ComposerMessage = { content: string; attachments?: Attachment[] };
 
-/** Delivers a message; a returned promise that rejects hands the message back to the composer. */
+/** Delivers a message; a returned promise that rejects hands the message back to the composer
+ *  with its reason. */
 type ComposerSend = (message: ComposerMessage) => void | Promise<unknown>;
 
 export type ComposerDraft = ReturnType<typeof useComposerDraft>;
@@ -27,6 +28,8 @@ export function useComposerDraft({
 }) {
   const inputRef = useRef<ComposerInputHandle>(null);
   const attachments = useAttachments();
+  /** Why the latest delivery failed, until the next one starts. */
+  const [error, setError] = useState<string>();
   const { hydrated, isMobile } = useViewport();
   const canSubmit =
     !disabled &&
@@ -62,6 +65,16 @@ export function useComposerDraft({
     attachments.append(messages.flatMap((message) => message.attachments ?? []));
   }
 
+  /** Shows a delivery's failure, including one sent from outside the draft such as a quick reply. */
+  function track(delivery: void | Promise<unknown>): Promise<unknown> {
+    setError(undefined);
+    const settled = Promise.resolve(delivery);
+    void settled.catch((reason: unknown) =>
+      setError(reason instanceof Error ? reason.message : String(reason)),
+    );
+    return settled;
+  }
+
   /** Sends the draft as one message, to `onSend` unless given elsewhere, and starts the next. */
   function submit(send: ComposerSend = onSend): boolean {
     if (!canSubmit || inputRef.current?.isComposing()) return false;
@@ -69,12 +82,12 @@ export function useComposerDraft({
       content: value.trim(),
       attachments: attachments.items.length > 0 ? attachments.items : undefined,
     };
-    const delivery = send(message);
+    const delivery = track(send(message));
     setValue("");
     attachments.clear();
     inputRef.current?.focus();
     // A failed message returns to the composer, unless another has been started since.
-    void Promise.resolve(delivery).catch(() => {
+    void delivery.catch(() => {
       if (!current.current.value.trim() && current.current.images === 0) append(message);
     });
     return true;
@@ -84,9 +97,11 @@ export function useComposerDraft({
     value,
     attachments,
     canSubmit,
+    error,
     setValue,
     append,
     submit,
+    track,
     focus: () => inputRef.current?.focus(),
     inputProps: {
       ref: inputRef,

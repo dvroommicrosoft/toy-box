@@ -29,15 +29,16 @@ import {
   isChannelSystemMessage,
 } from "@channels/model";
 import { workspaceFileFromAbsolutePath } from "@files/server/paths";
-import { deliverSessionMessage, waitForSessions } from "@sessions/server/runtime";
-import type { SessionMessage, SessionSystemMessage } from "@sessions/model";
+import { createSession, deliverSessionMessage, waitForSessions } from "@sessions/server/runtime";
+import type { SessionCompletion, SessionMessage, SessionSystemMessage } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
 import { getStateDatabase } from "@/server/database";
 import { NotFoundError, RefusalError } from "@/shared/server/http";
 import { broadcast } from "@workspace/server/events";
-import { deleteSavedDraft } from "@workspace/server/state/drafts";
+import { deleteSavedDraft, persistDraft } from "@workspace/server/state/drafts";
 import { readSession } from "@sessions/server/state/sessions";
-import { deleteWorker, spawnWorker } from "@workers/server";
+import { deleteWorker, getWorker, spawnWorker } from "@workers/server";
+import type { Worker } from "@workers/model";
 import { ChannelDatabase, catalogEntry, type ChannelChange } from "./database";
 import { deleteChannelFiles, storeChannelAttachments, storeChannelAvatar } from "./attachments";
 import { publishChannelEvent, releaseChannelEvents } from "./eventLog";
@@ -51,6 +52,9 @@ import {
 import { runWakeCommand, wakeCommandOutput } from "./wakeCommands";
 
 const CHANNEL_MESSAGE_LIMIT = 100;
+const LEAD_FIRST_MESSAGE = "This channel was just created. Begin working toward its purpose.";
+const MEMBER_FIRST_MESSAGE =
+  "You have joined this channel. Read its context and complete any missing profile details. If you have been assigned work, begin it. Otherwise finish your turn quietly, without a readiness message or waiting status.";
 
 export async function listChannels(): Promise<ChannelList> {
   return new ChannelDatabase(await getStateDatabase()).listChannels();
@@ -66,11 +70,8 @@ export async function createChannelMember({
     owner: { type: "channel", channelId },
     name,
     metadata: { seenThrough: 0, ...profile },
-    retention: "durable",
-    message: {
-      content:
-        "You have joined this channel. Read its context and complete any missing profile details. If you have been assigned work, begin it. Otherwise finish your turn quietly, without a readiness message or waiting status.",
-    },
+    retention: retainChannelAgent,
+    message: { content: MEMBER_FIRST_MESSAGE },
     admit: async (worker) => {
       const change = await database.createMember(worker);
       publishChannelChange(change);
@@ -150,8 +151,8 @@ export async function createChannel(input: CreateChannelInput): Promise<ChannelC
     owner: { type: "channel", channelId },
     name: `Lead · ${input.name}`,
     metadata: { seenThrough: 0 },
-    retention: "durable",
-    message: { content: "This channel was just created. Begin working toward its purpose." },
+    retention: retainChannelAgent,
+    message: { content: LEAD_FIRST_MESSAGE },
     admit: async (lead) => {
       const channel = catalogEntry(await database.createChannel(input, lead));
       broadcast({ type: "channel.upserted", channel });
@@ -180,6 +181,7 @@ export async function deleteChannel(channelId: string): Promise<boolean> {
   releaseChannelEvents(channelId);
   void closeChannelPushServers(channelId);
   deleteSavedDraft(`channel:${channelId}`);
+  await persistDraft(`channel:${channelId}`);
   broadcast({ type: "channel.deleted", channelId });
   const cleanup = await Promise.allSettled(agentIds.map((id) => deleteWorker(id)));
   await deleteChannelFiles(channelId);
@@ -687,12 +689,81 @@ export function wakeChannelLeadWithPushEvent(channelId: string, event: PushServe
   );
 }
 
+/** Retries an agent whose wake or turn failed. It reads from its own cursor, which a failed wake
+ *  never advanced, so it receives every message that arrived meanwhile. */
+export async function retryChannelAgent(channelId: string, agentId: string): Promise<boolean> {
+  const agent = await new ChannelDatabase(await getStateDatabase()).getAgent(agentId);
+  if (agent?.channelId !== channelId) return false;
+  await wakeChannelAgent(agentId, { type: "channel_message", senderName: "the user" });
+  return true;
+}
+
+/** A wake that can't start the agent, as when its provider's CLI is missing, fails its turn
+ *  publicly, so the Channel shows why and offers a retry. The next run clears it. */
 async function wakeChannelAgent(
   agentId: string,
   systemMessage: SessionSystemMessage,
 ): Promise<void> {
-  await deliverSessionMessage(agentId, { systemMessage, immediate: true });
   const database = new ChannelDatabase(await getStateDatabase());
+  try {
+    await deliverSessionMessage(agentId, { systemMessage, immediate: true }).catch(
+      async (error: unknown) => {
+        if (!(await startUnstartedChannelAgent(database, agentId))) throw error;
+      },
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // A retry rereads Channel messages from the agent's cursor, but a push event isn't stored.
+    await recordWakeFailure(
+      database,
+      agentId,
+      systemMessage.type === "channel_push_event"
+        ? `${message} Its ${systemMessage.source} event was not delivered.`
+        : message,
+    );
+    throw error;
+  }
   const change = await database.clearAgentStatus(agentId, "waiting");
   if (change) publishChannelChange(change);
+}
+
+/** An agent whose first start failed has no provider session to deliver to, so a later wake
+ *  starts it with its first message instead. Its read position is still zero, so it reads
+ *  everything. Returns false for an agent that already started. */
+async function startUnstartedChannelAgent(database: ChannelDatabase, agentId: string) {
+  if ((await readSession(agentId))?.provider) return false;
+  const [agent, worker] = await Promise.all([database.getAgent(agentId), getWorker(agentId)]);
+  if (!agent || !worker) return false;
+  await createSession(
+    agentId,
+    { content: agent.isLead ? LEAD_FIRST_MESSAGE : MEMBER_FIRST_MESSAGE },
+    { ...(worker.name === undefined ? {} : { name: worker.name }) },
+  );
+  return true;
+}
+
+/** Channel agents stay until deleted. A first start that failed before its provider session
+ *  existed never runs a turn, so its failure is recorded here; a turn's own failure is recorded
+ *  when its Session finishes. */
+async function retainChannelAgent(worker: Worker, completion: SessionCompletion) {
+  if (completion.status === "failed" && !(await readSession(worker.sessionId))?.provider) {
+    const database = new ChannelDatabase(await getStateDatabase());
+    await recordWakeFailure(database, worker.sessionId, completion.error);
+  }
+  return true;
+}
+
+async function recordWakeFailure(database: ChannelDatabase, agentId: string, error = "") {
+  try {
+    const agent = await database.getAgent(agentId);
+    if (!agent) return;
+    const change = await database.appendAgentTurnFailure(
+      agent.channelId,
+      agentId,
+      error.trim() || "The agent could not start.",
+    );
+    if (change) publishChannelChange(change);
+  } catch (recordError) {
+    console.error(`Failed to record Channel agent ${agentId}'s wake failure:`, recordError);
+  }
 }

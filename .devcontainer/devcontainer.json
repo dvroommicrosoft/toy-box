@@ -2,6 +2,7 @@
   "name": "toybox",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "remoteUser": "vscode",
+  "postCreateCommand": "sh .devcontainer/install.sh",
   "customizations": {
     "aitools": {
       "sandboxSetup": ".devcontainer/sandbox-setup.sh"

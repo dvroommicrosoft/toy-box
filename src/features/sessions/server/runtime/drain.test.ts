@@ -8,7 +8,7 @@ import { openTestDatabase } from "@/server/testFixtures";
 import * as sdk from "../providers";
 import * as registry from "../state/registry";
 import * as snapshots from "../state/snapshots";
-import { deleteSessionActivity } from "../state/activity";
+import { deleteSessionActivity, getSessionActivity } from "../state/activity";
 import { resumeInterruptedSessions } from "../startup";
 import { deleteSessionFiles } from "../artifacts";
 import {
@@ -147,6 +147,35 @@ describe("Draining sessions", () => {
       expect.objectContaining({ role: "user", content: "While draining" }),
     );
     expect(sentSystemTypes(handles[0]!.send)).toEqual([]);
+  });
+});
+
+describe("A resume that fails", () => {
+  test("ends the session's transcript with its reason and marks the session unread", async () => {
+    const { sessionId, resume } = await setup();
+    await drainSessions(0);
+    await deliverSessionMessage(sessionId, { content: "While draining" });
+
+    restartedServer();
+    resume.mockRejectedValue(new Error("Could not find `copilot` on PATH"));
+    const cache = spyOn(snapshots, "cacheSnapshot");
+    await resumeInterruptedSessions();
+
+    expect(cache).toHaveBeenCalledWith(
+      sessionId,
+      expect.objectContaining({
+        status: "idle",
+        messages: [
+          expect.objectContaining({
+            role: "assistant",
+            error:
+              "Couldn't resume after the server restarted, so 1 queued message was not sent: " +
+              "Could not find `copilot` on PATH",
+          }),
+        ],
+      }),
+    );
+    expect(getSessionActivity(sessionId)).toEqual({ status: "unread" });
   });
 });
 
