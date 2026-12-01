@@ -41,7 +41,7 @@
     "@lostintangent/documint": "latest",
     "@lostintangent/leafnode": "^0.0.1",
     "@microsoft/copilot-sdk": "^2.0.4",
-    "@modelcontextprotocol/sdk": "1.30.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@streamdown/code": "latest",
     "@tailwindcss/oxide": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
