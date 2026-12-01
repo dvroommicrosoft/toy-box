@@ -11,9 +11,9 @@
 @layer base {
   /*
    * The accent a resize handle shows while hovered or dragged, running along
-   * the handle. Shared by the pane group's handles and the sidebar's edge:
-   * each writes its own state prefix, which Tailwind must see spelled out, so
-   * only the value can live in one place.
+   * the handle. Shared by the pane group's handles, the sidebar's edge, and
+   * the composer's top edge: each writes its own state prefix, which Tailwind
+   * must see spelled out, so only the value can live in one place.
    */
   :root {
     --resize-accent: transparent 0%, var(--accent) 20%, var(--accent) 80%, transparent 100%;
