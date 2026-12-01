@@ -82,6 +82,8 @@ For model examples, see [`src/features/providers/server/copilot/projector.ts`](s
 
 Run `bun run check` (format, lint, and typecheck) and `bun run test`, and fix what they report.
 
+Install dependencies with `sh .devcontainer/install.sh` wherever `MOTION_TOKEN` is unset, such as a Guild sandbox. Motion+ is a permanent local stub, so never ask for the token; a plain `bun install` there fails with a 401 from its private registry.
+
 ## Working As a Team
 
 When several agents share this working tree, as in a Toy Box channel:
