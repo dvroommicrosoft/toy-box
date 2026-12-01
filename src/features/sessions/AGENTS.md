@@ -166,12 +166,14 @@ with `after` through the shared `readEventStream`, which Channels also uses. Whe
 brings the detail current and closes.
 
 A subscription that fails after receiving events, such as when its replay backlog overflows the
-transport, resubscribes from the last revision it received. Only the opening subscription fails the
-detail, and a session the server reports `deleted` fails it as not found. A later failure ends the
-subscription quietly with its state kept, and the next activity hint or refresh resumes it. A
-rejected send counts as never taken: `useSession` restores the session's pre-send state and rejects,
-so the composer puts the message back, and the detail then resubscribes from that state. Once the
-send is accepted the server owns the turn, and failures while subscribed take the rules above.
+transport, resubscribes from the last revision it received. A subscription that fails before any
+event fails the detail, and a session the server reports `deleted` fails it as not found. A failure
+after the detail opened keeps the state it reached: the session pane shows the error above the
+composer with a Reconnect, and the next activity hint or refresh also resumes it. A rejected send
+counts as never taken: `useSession` restores the session's pre-send state and rejects, so the
+composer puts the message back and shows why, and the detail then resubscribes from that state.
+Once the send is accepted the server owns the turn, and failures while subscribed take the rules
+above.
 
 Ordinary Sessions remain unbranded coordinators. Their Channel tools can create Channels with an
 intrinsic lead, create channel-specific members, discover available model configurations, read

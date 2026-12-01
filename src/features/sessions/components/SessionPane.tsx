@@ -122,6 +122,7 @@ export function SessionPane({
     openedFiles,
     hasLoadedSessionState,
     error,
+    reconnect,
     sendMessage,
     loadPrevious,
     setModel: setSessionModel,
@@ -325,6 +326,18 @@ export function SessionPane({
           {isWorktreeSession && worktreeError && (
             <p role="alert" className="mb-3 text-sm text-destructive">
               {worktreeError.message}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="mb-3 text-sm text-destructive">
+              Live updates stopped: {error.message}{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 hover:text-destructive/80"
+                onClick={reconnect}
+              >
+                Reconnect
+              </button>
             </p>
           )}
           <SessionComposer

@@ -77,7 +77,12 @@ export function useSession(
     ),
   );
   // A hidden pane stops watching, which ends the subscription once nothing else watches.
-  const { data, error } = useQuery({ ...sessionQuery, enabled: !isDraft, subscribed: isVisible });
+  // A failed subscription keeps the state it reached, and `error` says why it stopped.
+  const { data, error, refetch } = useQuery({
+    ...sessionQuery,
+    enabled: !isDraft,
+    subscribed: isVisible,
+  });
   const state = data ?? draftState;
   const hasLoadedSessionState = isDraft || data !== undefined;
   // A run's `end` settles the pane before the shared activity that announced it.
@@ -230,6 +235,8 @@ export function useSession(
     isStreaming,
     hasLoadedSessionState,
     error,
+    /** Subscribes again from the state the detail reached. */
+    reconnect: () => void refetch(),
     setModel,
     stop,
     sendMessage,
