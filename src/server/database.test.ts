@@ -59,3 +59,25 @@ test("an older Toy Box leaves a newer database's versions in place", async () =>
 
   expect(await columns(db)).toEqual(["id", "body", "pinned"]);
 });
+
+test("a version edited after it ran fails migration and changes nothing", async () => {
+  const db = openDatabase();
+  await migrate(db, { notes: [createNotes] });
+
+  const edited = `CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, title TEXT)`;
+  await expect(migrate(db, { notes: [edited, addPinned] })).rejects.toThrow(
+    "The notes schema's version 1 changed after it ran on this database.",
+  );
+
+  expect(await columns(db)).toEqual(["id", "body"]);
+});
+
+test("reindenting a version that ran is not a change", async () => {
+  const db = openDatabase();
+  await migrate(db, { notes: [createNotes] });
+
+  const reindented = createNotes.replaceAll(" ", "\n    ");
+  await migrate(db, { notes: [reindented, addPinned] });
+
+  expect(await columns(db)).toEqual(["id", "body", "pinned"]);
+});

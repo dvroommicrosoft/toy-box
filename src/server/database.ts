@@ -4,11 +4,13 @@
 // on startup, so every reader can await it. Each feature's `server/schema.ts`
 // default-exports its schema: an ordered list of versions that builds its
 // tables. The `feature_schemas` table records which version of each feature's
-// schema is installed, by folder name.
+// schema is installed, by folder name, and `feature_schema_versions` records a
+// checksum of each version it ran.
 // This module owns the connection, its pragmas, and discovering those schemas.
 //
 // To change a feature's tables, append a version to its schema. Never edit or
-// reorder one that has shipped. Versions run with foreign keys enforced, so
+// reorder one that has run, even on your own database: migration refuses to
+// start when a version's SQL differs from the one recorded. Versions run with foreign keys enforced, so
 // rebuilding a referenced table in one would cascade into its rows.
 
 import { mkdirSync } from "node:fs";
@@ -58,7 +60,8 @@ export function inStateTransaction<Result>(
 /** Install each feature schema's versions that this database hasn't run yet,
  * one feature per transaction, and record the version it reached. The record
  * never moves backwards, so an older Toy Box can't make a newer one rerun its
- * versions. */
+ * versions. A version whose SQL changed after it ran fails migration, since
+ * its change would otherwise never reach this database. */
 export async function migrate(
   db: Bun.SQL,
   featureSchemas: Record<string, readonly string[]>,
@@ -69,14 +72,45 @@ export async function migrate(
       version INTEGER NOT NULL
     )
   `;
+  await db`
+    CREATE TABLE IF NOT EXISTS feature_schema_versions (
+      name     TEXT NOT NULL,
+      version  INTEGER NOT NULL,
+      checksum TEXT NOT NULL,
+      PRIMARY KEY (name, version)
+    )
+  `;
 
   for (const [name, versions] of Object.entries(featureSchemas)) {
     await inStateTransaction(db, async (transaction) => {
       const [recorded] = await transaction<{ version: number }[]>`
         SELECT version FROM feature_schemas WHERE name = ${name}
       `;
-      for (const version of versions.slice(recorded?.version ?? 0)) {
+      const applied = recorded?.version ?? 0;
+      const checksums = versions.map(checksum);
+      const ran = await transaction<{ version: number; checksum: string }[]>`
+        SELECT version, checksum FROM feature_schema_versions WHERE name = ${name}
+      `;
+      for (const { version, checksum } of ran) {
+        if (version <= versions.length && checksums[version - 1] !== checksum) {
+          throw new Error(
+            `The ${name} schema's version ${version} changed after it ran on this database. ` +
+              `Restore it and append a new version with the change.`,
+          );
+        }
+      }
+
+      for (const version of versions.slice(applied)) {
         await transaction.unsafe(version);
+      }
+      // Versions that ran before checksums were recorded are trusted as they are now.
+      const recordedVersions = new Set(ran.map(({ version }) => version));
+      for (const [index, sum] of checksums.entries()) {
+        if (recordedVersions.has(index + 1)) continue;
+        await transaction`
+          INSERT INTO feature_schema_versions (name, version, checksum)
+          VALUES (${name}, ${index + 1}, ${sum})
+        `;
       }
       await transaction`
         INSERT INTO feature_schemas (name, version) VALUES (${name}, ${versions.length})
@@ -85,6 +119,12 @@ export async function migrate(
       `;
     });
   }
+}
+
+/** Identifies a version's SQL, ignoring whitespace so reindenting it isn't a change. */
+function checksum(version: string): string {
+  const sql = version.trim().replace(/\s+/g, " ");
+  return new Bun.CryptoHasher("sha256").update(sql).digest("hex");
 }
 
 function createRuntimeDatabase(path: string): Bun.SQL {
