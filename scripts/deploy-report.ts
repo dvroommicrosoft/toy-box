@@ -37,7 +37,12 @@ export function mergeToLive(landings: Landing[], deploys: Deploy[], now: number)
     const failures = including.filter(
       (deploy) => deploy.outcome === "failed" && deploy.endedAt <= (live?.startedAt ?? now),
     );
-    return { landing, live, failures, totalMs: (live?.endedAt ?? now) - landing.landedAt };
+    return {
+      landing,
+      live,
+      failures,
+      totalMs: (live?.endedAt ?? now) - landing.landedAt,
+    };
   });
 }
 
@@ -76,7 +81,7 @@ export function formatReport(rows: MergeToLive[]): string {
 }
 
 function failure(deploy: Deploy): string {
-  return `${deploy.sha.slice(0, 7)} failed \`bun ${Object.keys(deploy.steps).at(-1)}\``;
+  return `${deploy.sha.slice(0, 7)} failed ${deploy.reason ?? `\`bun ${Object.keys(deploy.steps).at(-1)}\``}`;
 }
 
 function duration(ms: number): string {

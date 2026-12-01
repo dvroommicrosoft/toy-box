@@ -9,22 +9,20 @@
 
 import { spawn } from "node:child_process";
 import { openSync } from "node:fs";
-import { dirname } from "node:path";
 import { $ } from "bun";
 import { REPOSITORY, servedRoot } from "./releases.ts";
 import { unmetRequirements } from "./requirements.ts";
+import { serverEnv } from "./server-env.ts";
 
 const PORT = Number(process.argv[2] ?? 3100);
 const DRAIN_SECONDS = 180;
 // Without a drain endpoint, as on the first restart after it landed, wait for the caller's turn.
 const LEGACY_GRACE_SECONDS = 30;
 const LOG = `/tmp/toy-box-${PORT}.log`;
-// An agent's shell adds its own variables, which the new server would pass to every agent it spawns.
-const CALLER_VARIABLES = /^(COPILOT_|CLAUDE|CODEX_|GIT_|GCM_|SSH_ASKPASS|npm_|TOY_BOX_RESTART)/;
 
 const root = servedRoot();
 if (root !== REPOSITORY && !process.env.TOY_BOX_RESTART) {
-  const result = Bun.spawnSync([process.execPath, `${root}/scripts/restart.ts`], {
+  const result = Bun.spawnSync([process.execPath, `${root}/scripts/restart.ts`, String(PORT)], {
     stdio: ["inherit", "inherit", "inherit"],
   });
   process.exit(result.exitCode);
@@ -79,13 +77,9 @@ async function drain(): Promise<boolean> {
   }
 }
 
-const env = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !CALLER_VARIABLES.test(name)),
-);
-env.PATH = `${dirname(process.execPath)}:${env.PATH}`;
 const log = openSync(LOG, "w");
 spawn(process.execPath, ["--bun", "vite", "dev", "--port", String(PORT)], {
   cwd: root,
-  env,
+  env: serverEnv(),
   stdio: ["ignore", log, log],
 }).unref();

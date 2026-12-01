@@ -26,6 +26,8 @@ export type Deploy = {
   outcome: "deployed" | "failed";
   /** Seconds each step took, in the order they ran; a failed deploy ends with the failed step. */
   steps: Record<string, number>;
+  /** Why a failed deploy failed, when it wasn't a check: the preflight or the smoke. */
+  reason?: string;
 };
 
 export function readDeploys(): Deploy[] {
