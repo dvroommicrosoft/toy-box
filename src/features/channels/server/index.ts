@@ -218,6 +218,26 @@ export async function bookmarkChannelMessage(input: BookmarkChannelMessageInput)
   if (change) publishChannelChange(change);
 }
 
+/** Returns false when no pending request was left to resolve. The user's resolution wakes the lead,
+ *  which tracks the ask, as their reply would. */
+export async function resolveChannelRequest(
+  channelId: string,
+  sequence: number | undefined,
+  actor: ChannelActor,
+): Promise<boolean> {
+  const change = await new ChannelDatabase(await getStateDatabase()).resolveRequest({
+    channelId,
+    sequence,
+    actor,
+  });
+  if (!change) return false;
+  publishChannelChange(change);
+  if (actor.type === "user") {
+    void wakeQuietly(channelId, { type: "channel_message", senderName: "the user" });
+  }
+  return true;
+}
+
 /**
  * Persist once, then apply the same audience plan for user and Agent senders. A path
  * attachment names an absolute image or video file, which the Channel copies.

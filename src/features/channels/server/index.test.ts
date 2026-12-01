@@ -58,6 +58,7 @@ const {
   postChannelMessage,
   readChannel,
   removeChannelMember,
+  resolveChannelRequest,
   runChannelRoutine,
   setChannelAgentStatus,
   setChannelMessageReaction,
@@ -817,6 +818,35 @@ test("compact and full reads share paging and keep agent attachments as paths", 
     hasMore: false,
   });
   expect((await invokeTool("read_channel", {}, member.id, true)).messages).toEqual([]);
+});
+
+test("the lead's resolve_request is silent, and the user's resolution wakes the lead", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Resolve", ...CHANNEL_DEFAULTS });
+  const deliver = runtime.deliverSessionMessage;
+  const ask = (id: string) =>
+    postChannelMessage(
+      { id, channelId: channel.id, content: "Long report.", action: "Approve the release?" },
+      { type: "agent", agentId: channel.id },
+    );
+
+  await ask("first");
+  expect(await invokeTool("resolve_request", {}, channel.id, true)).toBe("Done");
+  expect((await channels.getChannel(channel.id))?.requestSequence).toBeNull();
+  expect(deliver).not.toHaveBeenCalled();
+  await expect(invokeTool("resolve_request", {}, channel.id, true)).rejects.toThrow(
+    "No pending request to resolve.",
+  );
+
+  const second = await ask("second");
+  expect(await resolveChannelRequest(channel.id, second.sequence, { type: "user" })).toBe(true);
+  expect((await channels.getChannel(channel.id))?.requestSequence).toBeNull();
+  expect(deliver).toHaveBeenCalledWith(channel.id, {
+    systemMessage: { type: "channel_message", senderName: "the user" },
+    immediate: true,
+  });
+  expect(await resolveChannelRequest(channel.id, second.sequence, { type: "user" })).toBe(false);
+  expect(deliver).toHaveBeenCalledTimes(1);
 });
 
 test("committed edits and reads replay to the durable view and only a new purpose wakes the lead", async () => {

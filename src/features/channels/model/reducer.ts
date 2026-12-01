@@ -112,6 +112,10 @@ export function reduceChannel(channel: Channel, event: ChannelEvent): Channel {
           };
         case "tasks_completed":
           return { ...next, completedSequence: message.sequence };
+        case "request_resolved":
+          return channel.requestSequence !== null && channel.requestSequence <= content.sequence
+            ? { ...next, requestSequence: null }
+            : next;
         default:
           return next;
       }

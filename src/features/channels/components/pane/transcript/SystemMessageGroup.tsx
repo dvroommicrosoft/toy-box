@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   CalendarClock,
+  CircleCheck,
   FileMinus,
   FileUp,
   Folder,
@@ -174,6 +175,12 @@ const SYSTEM_MESSAGES: {
   artifact_removed: {
     icon: <FileMinus className="size-3.5 shrink-0" />,
     present: (contents, context) => artifactContent(contents, "removed", context),
+  },
+  request_resolved: {
+    icon: <CircleCheck className="size-3.5 shrink-0" />,
+    present: ([{ actor }], { agent }) => ({
+      content: `${actorName(actor, agent)} resolved a request`,
+    }),
   },
   routine_scheduled: {
     icon: <CalendarClock className="size-3.5 shrink-0" />,

@@ -523,6 +523,47 @@ export class ChannelDatabase {
     });
   }
 
+  /** Resolves a pending request, by default the open one, and every request before it. Returns null
+   *  when it's already acknowledged, by the user's message or an earlier resolution. */
+  async resolveRequest({
+    channelId,
+    sequence,
+    actor,
+  }: {
+    channelId: string;
+    sequence?: number;
+    actor: ChannelActor;
+  }) {
+    return inStateTransaction(this.db, async (db) => {
+      const channel = await requireChannel(db, channelId);
+      const target = sequence ?? channel.requestSequence;
+      if (target === null) return null;
+      const [message] = await db<Pick<ChannelMessageRow, "request">[]>`
+        SELECT request FROM channel_messages
+        WHERE channel_id = ${channelId} AND sequence = ${target}
+      `;
+      if (!message?.request) throw new RefusalError("Resolve a request in this Channel.");
+      const [acknowledged] = await db`
+        SELECT 1 FROM channel_messages
+        WHERE channel_id = ${channelId} AND sequence > ${target} AND (
+          sender_type = 'user' OR (
+            sender_type = 'system'
+            AND json_extract(content, '$.type') = 'request_resolved'
+            AND json_extract(content, '$.sequence') >= ${target}
+          )
+        )
+        LIMIT 1
+      `;
+      if (acknowledged) return null;
+      const change = await appendSystemMessage(db, channelId, {
+        type: "request_resolved",
+        actor,
+        sequence: target,
+      });
+      return recordChannelChange(db, channel, [change]);
+    });
+  }
+
   async listArtifacts(channelId: string): Promise<ChannelArtifact[]> {
     return listArtifacts(this.db, channelId);
   }

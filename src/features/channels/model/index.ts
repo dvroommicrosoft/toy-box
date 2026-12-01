@@ -407,6 +407,14 @@ export const channelSystemMessageContentSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      type: z.literal("request_resolved"),
+      actor: channelActorSchema,
+      // Resolves this request and every earlier one, as a user's message would.
+      sequence: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
       type: z.enum(["routine_scheduled", "routine_edited", "routine_deleted"]),
       routine: channelRoutineSchema,
     })
@@ -423,7 +431,7 @@ type ChannelMessageBase = {
 export type ChannelConversationMessage = ChannelMessageBase & {
   sender: ChannelActor;
   content: string;
-  /** The lead asks for the user's response; a later user message acknowledges it. */
+  /** The lead asks for the user's response; a later user message or resolution acknowledges it. */
   request?: true;
   /** What a request needs the user to do, shown apart from the body so truncation never hides it. */
   action?: string;
@@ -578,10 +586,18 @@ export const bookmarkChannelMessageInputSchema = z
   })
   .strict();
 
+export const resolveChannelRequestInputSchema = z
+  .object({
+    channelId: durableIdSchema,
+    sequence: z.number().int().positive(),
+  })
+  .strict();
+
 export type BookmarkChannelMessageInput = z.output<typeof bookmarkChannelMessageInputSchema>;
 export type CreateChannelInput = z.output<typeof createChannelInputSchema>;
 export type EditChannelInput = z.output<typeof editChannelInputSchema>;
 export type PostChannelMessageInput = z.output<typeof postChannelMessageInputSchema>;
+export type ResolveChannelRequestInput = z.output<typeof resolveChannelRequestInputSchema>;
 export type UpdateChannelInput = z.output<typeof updateChannelInputSchema>;
 
 type ChannelReadPosition = Pick<Channel, "latestSequence" | "seenThrough">;

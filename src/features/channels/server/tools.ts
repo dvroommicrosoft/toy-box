@@ -183,7 +183,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .boolean()
       .optional()
       .describe(
-        "Flags this message as needing the user's decision, context, or action until the user next posts.",
+        "Flags this message as needing the user's decision, context, or action until the user next posts or the request is resolved.",
       ),
     action: channelActionSchema
       .optional()
@@ -225,6 +225,28 @@ const sendChannelMessageTool = defineTool("send_channel_message", {
 
 /** The same tool plus an input request, which only the lead can make. */
 const sendLeadMessageTool = { ...sendChannelMessageTool, parameters: sendLeadMessageParameters };
+
+const resolveRequestTool = defineTool("resolve_request", {
+  description:
+    "Resolves the user's pending request without their reply, such as an action you saw them complete or an ask that no longer applies. It also resolves earlier requests and posts a system message. Does not wake agents or end the turn.",
+  parameters: z.object({
+    sequence: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("The request message's sequence. Defaults to the open request."),
+  }),
+  handler: async ({ sequence }, { sessionId }) => {
+    const { resolveChannelRequest } = await import("@channels/server");
+    if (
+      !(await resolveChannelRequest(sessionId, sequence, { type: "agent", agentId: sessionId }))
+    ) {
+      throw new Error("No pending request to resolve.");
+    }
+    return "Done";
+  },
+});
 
 const reactToChannelMessageTool = defineTool("react_to_channel_message", {
   description:
@@ -642,6 +664,7 @@ const commonChannelAgentTools = [
 export const channelLeadTools = [
   ...commonChannelAgentTools,
   sendLeadMessageTool,
+  resolveRequestTool,
   createCurrentChannelMembersTool,
   updateChannelMemberTool,
   removeChannelMemberTool,

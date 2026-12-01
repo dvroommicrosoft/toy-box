@@ -53,6 +53,12 @@ test("a lead's action carries replies, and members cannot attach one", () => {
   expect(sendMember?.parameters?.parse(asked)).toEqual({ content: "Long report…" });
 });
 
+test("only the lead can resolve a request", () => {
+  const names = (tools: readonly { name: string }[]) => tools.map(({ name }) => name);
+  expect(names(channelLeadTools)).toContain("resolve_request");
+  expect(names(channelMemberTools)).not.toContain("resolve_request");
+});
+
 test.each(["lead", "member"] as const)(
   "%s agents can finish idle, waiting, or waiting with a bounded follow-up, ending the turn",
   (role) => {

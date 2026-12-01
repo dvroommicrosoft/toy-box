@@ -126,6 +126,55 @@ describe("channel attention", () => {
     expect((await post("Yes.", { type: "user" })).channel.requestSequence).toBeNull();
   });
 
+  test("a resolution clears the open request and every earlier one, once", async () => {
+    const { channels, channel, post, ask } = await setup();
+    const first = await ask("Choose a name.");
+    const second = await ask("Approve the release?");
+    const user = { type: "user" } as const;
+
+    const older = await channels.resolveRequest({
+      channelId: channel.id,
+      sequence: first.sequence,
+      actor: user,
+    });
+    expect(older?.channel.requestSequence).toBe(second.sequence);
+    expect(older?.events[0]?.message.content).toEqual({
+      type: "request_resolved",
+      actor: user,
+      sequence: first.sequence,
+    });
+
+    const lead = agent(channel.id);
+    const open = await channels.resolveRequest({ channelId: channel.id, actor: lead });
+    expect(open?.channel).toMatchObject({ requestSequence: null, request: null });
+    expect(await channels.resolveRequest({ channelId: channel.id, actor: lead })).toBeNull();
+    expect(
+      await channels.resolveRequest({
+        channelId: channel.id,
+        sequence: first.sequence,
+        actor: user,
+      }),
+    ).toBeNull();
+
+    const third = await ask("Pick a floor.");
+    await post("Third.", user);
+    expect(
+      await channels.resolveRequest({
+        channelId: channel.id,
+        sequence: third.sequence,
+        actor: user,
+      }),
+    ).toBeNull();
+    const update = await post("Shipped.");
+    await expect(
+      channels.resolveRequest({
+        channelId: channel.id,
+        sequence: update.message.sequence,
+        actor: user,
+      }),
+    ).rejects.toThrow("Resolve a request in this Channel.");
+  });
+
   test("only the lead can raise an action", async () => {
     const { channels, channel } = await setup();
     const { member } = await channels.createMember(channelAgent(channel.id, "member", "Member"));
