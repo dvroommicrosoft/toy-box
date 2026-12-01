@@ -376,7 +376,9 @@
       <button class="seg" data-where="transcript" aria-pressed="true">Transcript</button>
       <button class="seg" data-where="narrow" aria-pressed="false">Sidebar preview (320px)</button>
       <button class="seg" data-where="notif" aria-pressed="false">Notification</button>
-      <span class="hint">Copy buttons copy for real; Resolve and the replies toggle the state.</span>
+      <span class="hint"
+        >Copy buttons copy for real; Resolve and the replies toggle the state.</span
+      >
     </header>
     <main>
       <section class="col">
@@ -414,7 +416,8 @@ bun run db:migrate --env staging \\
       const body = `<p>The staging migration for channel actions is ready. It adds the <code>action_resolved_at</code> column and backfills it from the transcript; I dry-ran it against a copy of staging (412 rows, 0.8 s).</p>
 <p>It needs your staging credentials, which I do not have, so you have to run it.</p>
 <p>Command:</p><pre>${command}</pre><p>If it prints <code>already applied</code>, reply Skip.</p>`;
-      const todayAction = "Run the staging migration command from the message above, then reply Done.";
+      const todayAction =
+        "Run the staging migration command from the message above, then reply Done.";
       const actionPlain = `Run the staging migration from the repo root with your staging credentials, then reply Done:
 ${command}
 If it prints already applied, reply Skip.`;
@@ -503,7 +506,9 @@ If it prints already applied, reply Skip.`;
           .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.state === state)));
         renderAll();
       }
-      document.querySelectorAll("[data-state]").forEach((b) => (b.onclick = () => setState(b.dataset.state)));
+      document
+        .querySelectorAll("[data-state]")
+        .forEach((b) => (b.onclick = () => setState(b.dataset.state)));
       document.querySelectorAll("[data-where]").forEach(
         (b) =>
           (b.onclick = () => {
