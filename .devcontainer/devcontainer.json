@@ -1,5 +1,6 @@
 {
   "name": "toybox",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "customizations": {
     "aitools": {
       "sandboxSetup": ".devcontainer/sandbox-setup.sh"
