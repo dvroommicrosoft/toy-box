@@ -258,6 +258,11 @@ delivery menus and Cmd+Enter send it elsewhere. `DeliveryControls.tsx` owns thos
 Inbox's Run and Send, and a running session's Queue and Send now, whose `sendNowHotkey` the
 placeholder and key handling share. Toolbar icon buttons are `ComposerAction`s, named by their
 tooltips; `ComposerSendButton` is the one bound to the draft.
+Dragging the composer's top edge (`resize/ComposerResizeHandle`) sets one input height for
+every composer, written to the root's `--composer-input-height` so a drag renders nothing, kept
+in localStorage, and clamped in CSS to 70dvh; dragging back to three lines or a double click
+returns to growing with the text. A host's `inputClassName`, such as the session's expanded
+editor, overrides it.
 
 The shell's input is `shared/composers/input/ComposerInput`: a native editable surface
 whose references render as atomic pills while its public value remains a string. Typing,

@@ -11,6 +11,7 @@ import {
   type Completions,
 } from "./completions/useCompletions";
 import { ComposerInput, type ComposerReferences } from "./input/ComposerInput";
+import { ComposerResizeHandle } from "./resize/ComposerResizeHandle";
 import { TypingEffect } from "./typing-effect/TypingEffect";
 import type { ComposerDraft } from "./useComposerDraft";
 
@@ -71,6 +72,7 @@ export function Composer<Item extends CompletionItem>({
     >
       <input {...attachments.fileInputProps} suppressHydrationWarning />
       <InputGroup className={cn(attachments.isDragging && "border-ring ring-[3px] ring-ring/50")}>
+        <ComposerResizeHandle />
         {tray}
         <ImageAttachments
           attachments={attachments.items}

@@ -265,10 +265,12 @@ export function ComposerInput({
         suppressHydrationWarning
         tabIndex={disabled || !hydrated ? -1 : 0}
         data-slot="input-group-control"
+        data-composer-input
         data-empty={String(!value)}
         data-placeholder={placeholder}
         className={cn(
-          "relative w-full min-h-[calc(1lh+1rem)] max-h-[calc(3lh+1rem)] overflow-y-auto px-3 py-2 text-sm leading-6 whitespace-pre-wrap wrap-anywhere outline-none",
+          // Grows with its text from one to three lines, or holds the height dragged on the composer's edge.
+          "relative w-full min-h-[max(calc(1lh+1rem),min(var(--composer-input-height,0px),70dvh))] max-h-[max(calc(3lh+1rem),min(var(--composer-input-height,0px),70dvh))] overflow-y-auto px-3 py-2 text-sm leading-6 whitespace-pre-wrap wrap-anywhere outline-none",
           "data-[empty=true]:before:pointer-events-none data-[empty=true]:before:absolute data-[empty=true]:before:text-muted-foreground data-[empty=true]:before:content-[attr(data-placeholder)]",
           "[&_[data-composer-reference]]:select-all",
           "[&_[data-composer-reference]+[data-composer-caret]:empty]:inline-block [&_[data-composer-reference]+[data-composer-caret]:empty]:w-px [&_[data-composer-reference]+[data-composer-caret]:empty]:h-[1lh] [&_[data-composer-reference]+[data-composer-caret]:empty]:align-bottom",
