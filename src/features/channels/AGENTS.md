@@ -352,6 +352,9 @@ A turn start clears only a prior waiting status. Session completion clears any r
 status, and startup clears working statuses left behind by inactive executions. `finish_agent_turn`
 clears active status and its projected activity reaction, or leaves a waiting status, optionally
 with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn.
+A turn that ends in an error, a provider refusal included, appends an `agent_turn_failed` system
+message, sets an `error` status naming it, and sends an error push; the agent's next run clears
+that status.
 
 ## Server
 

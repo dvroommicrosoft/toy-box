@@ -71,6 +71,8 @@ After opening your HTTPS URL in a mobile browser, you can add Toy Box to your ho
 
 The server will automatically detect and install updates, and then display a blue dot in the settings icon when an update is available to apply (via a restart). Additionally, you can also open `Settings` and manually check for updates by pressing **Update** under `Server Details`.
 
+A restart waits up to three minutes for running agent turns to finish, and any turn still running then resumes once the server is back.
+
 ## Inbox Webhook
 
 With that protected HTTPS URL in place, Toy Box's inbox can accept external tasks by means of simply sending a `POST` to the following URL: `https://<toy-box-host>/api/v1/inbox`.

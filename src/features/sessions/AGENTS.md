@@ -281,6 +281,11 @@ both as one undoable edit. A final break after a deleted pill is removed unless 
 The input grows through three rows before scrolling; measured overflow exposes session
 expansion even for a single wrapping paragraph. Hosts can override sizing; expansion and
 toolbar typing feedback remain separate presentation controls.
+Typing a third backtick at the start of a line outside a code fence opens a fenced block with the
+caret inside it. Inside a fence, Enter breaks the line instead of sending, while Cmd/Ctrl+Enter
+still sends (the host's `onKeyDown` receives `insideCodeFence`); ArrowDown on the last line moves
+past the closing fence, and Backspace in a draft that is only an empty block leaves the three
+backticks typed.
 
 [`shared/references.ts`](../../shared/references.ts) owns the host-independent
 `Reference { kind, target, label }` primitive, its `[label](kind:target)` codec, and

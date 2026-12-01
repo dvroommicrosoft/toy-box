@@ -1,3 +1,15 @@
+## 📅 v0.4.11 (unreleased)
+
+- Restarting or updating the server no longer drops running agent turns: it waits up to three minutes for them to finish, and a turn still running then resumes on the new server with a restart notice.
+- Channel leads can now give a request a short action that states what they need from you. It stays visible in an amber box below the message, even when the message is collapsed, and is what the sidebar preview and push notification show.
+- A channel now keeps every open request until it's answered: tap one of its suggested replies, reply to it, or press its new **Resolve** button to settle it without replying. Posting something else no longer closes it, and an agent can withdraw its own request once it no longer applies.
+- When an agent's turn ends in an error, including a provider refusing it through a content filter or policy, the channel now shows the failure, marks the agent with an error status until its next run, and sends a notification.
+- An agent whose read of a channel fails no longer loses the messages it was reading; it gets them again when it retries.
+- Drag the composer's top edge to make it taller. The height applies to every composer and is remembered; drag it back down or double-click the edge to return to growing with your text.
+- Typing three backticks at the start of a line in the composer opens a code block, where Enter adds a line instead of sending, and messages now render fenced code blocks.
+- `/embed/channels` shows the Channels list on its own, for another app to frame as a sidebar or tab.
+- A channel's folder can name MCP push servers in `.toy-box/push-servers.json`: the lead is woken by their events and can use their tools.
+
 ## 📅 v0.4.10 (11/18/26)
 
 - Channel requests now show attachments when the lead adds them.
