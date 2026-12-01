@@ -355,7 +355,9 @@ with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful r
 A turn that ends in an error, a provider refusal included, appends an `agent_turn_failed` system
 message, sets an `error` status naming it, and sends an error push; the agent's next run clears
 that status. A wake that can't start the agent, as when its provider's CLI isn't on the server's
-PATH, fails its turn the same way. Repeated failures with the same error leave the status unchanged
+PATH, fails its turn the same way, and so does a lead's or member's first start. Its worker stays
+without a provider session, so its next wake starts it with its first message instead of
+delivering one. Repeated failures with the same error leave the status unchanged
 and append nothing more. A failed wake never advances the agent's read position, so retrying it,
 which wakes it as a user message would, delivers every message that arrived meanwhile.
 

@@ -1340,6 +1340,7 @@ test("a wake that can't start an agent fails its turn once, and a retry wakes it
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Unstarted", ...CHANNEL_DEFAULTS });
   const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
+  await setSessionProvider(channel.id, { id: "copilot" });
   runtime.deliverSessionMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
   const logged = spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => logged.mockRestore());
@@ -1387,6 +1388,44 @@ test("a wake that can't start an agent fails its turn once, and a retry wakes it
   setSessionActivity(channel.id, "running");
   await cleared.promise;
   expect((await channels.getAgent(channel.id))?.status).toBeUndefined();
+});
+
+test("an agent whose first start failed shows why, and its next wake starts it instead", async () => {
+  const channels = await openChannels();
+  const missing = new Error("Could not find `copilot` on PATH.");
+  runtime.createSession.mockRejectedValueOnce(missing);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  const channel = await createChannel({ name: "Unstartable", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  const failed = Promise.withResolvers<void>();
+  onTestFinished(
+    subscribeChannelEvents(channel.id, (event) => {
+      if (event.type === "status" && event.status?.state === "error") failed.resolve();
+    }),
+  );
+  if (!(await channels.getAgent(channel.id))?.status) await failed.promise;
+  expect((await channels.getAgent(channel.id))?.status).toEqual({
+    state: "error",
+    text: missing.message,
+  });
+
+  const deliver = runtime.deliverSessionMessage.mockRejectedValue(new Error("Session not found."));
+  await postChannelMessage(
+    { channelId: channel.id, id: "hello", content: "Are you there?" },
+    { type: "user" },
+  );
+  expect(deliver).toHaveBeenCalledTimes(1);
+  expect(runtime.createSession).toHaveBeenLastCalledWith(
+    channel.id,
+    { content: "This channel was just created. Begin working toward its purpose." },
+    { name: "Lead · Unstartable" },
+  );
+  const failures = (await channels.listMessagesAfter(channel.id)).filter(
+    ({ content }) => typeof content !== "string" && content.type === "agent_turn_failed",
+  );
+  expect(failures).toHaveLength(1);
+  expect((await channels.getAgent(channel.id))?.seenThrough).toBe(0);
 });
 
 function spyOnDelivery() {
