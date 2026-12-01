@@ -36,7 +36,8 @@ synchronization, and [Push](../push/AGENTS.md) owns delivery to devices.
    they name. A woken agent runs one private turn: it reads the Channel, acts publicly, and
    finishes, optionally leaving a waiting status.
 4. **Involve the user.** The lead sends a question flagged as a request, or posts a result and
-   completes the task list. The sidebar holds each until the user replies or reads it.
+   completes the task list. The sidebar holds each until the user replies or reads it, or a
+   request is resolved.
 5. **Keep going.** Follow-ups privately wake waiting agents and routines wake the lead on a schedule,
    so ongoing work advances without anyone posting.
 6. **Close.** Completing the task list is the lead's evidence-backed judgment that the work is done,
@@ -130,7 +131,7 @@ change only Worker metadata and never appear in members, rosters, streams, or to
 ## Algebra
 
 Among Channel agents, only the lead changes the Channel's name, purpose, directory, tasks, preview,
-avatar, and routines, flags requests, and creates, edits, and removes members. Receiving the lead
+avatar, and routines, flags and resolves requests, and creates, edits, and removes members. Receiving the lead
 tool set is that authority, since a lead's Session ID is its Channel's ID, and lead metadata and
 attention writes check the Channel's intrinsic lead ID within their transaction.
 
@@ -189,6 +190,11 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 - A later committed user message clears the request and reaches the lead, preserving any explicitly
   mentioned recipients. Reading never answers a request, and acknowledging one does not mean the
   reply resolved it.
+- Resolving acknowledges a pending request without a reply: the user's Resolve button, or the lead's
+  `resolve_request` once the ask is met or moot. It appends `request_resolved` with the actor and
+  the request's sequence, which acknowledges that request and every earlier one, as a user message
+  would, and clears `requestSequence` when it covers it. Resolving an acknowledged request changes
+  nothing. The user's resolution wakes the lead, which tracks the ask; the lead's wakes nobody.
 - A completion is unread while it follows `seenThrough`, and reading it acknowledges it. A user
   message reads the Channel through itself, so a reply from the sidebar or a notification never
   leaves it unread.
@@ -568,21 +574,22 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   fetches pages instead of asking the server to filter. TanStack Virtual's mutable instance stays
   inside that hook, which the compiler skips.
   The unread divider comes from the read position on arrival and holds while it's read, so arrivals
-  during reading are never marked. A flagged question is marked until a later user message
-  acknowledges it. The activity row shows working agents; waiting shows in the overview, since a
+  during reading are never marked. A flagged question is marked until a later user message or
+  `request_resolved` acknowledges it. The activity row shows working agents; waiting shows in the overview, since a
   request already marks what the user needs to answer.
 - The composer docks Sessions' [`ComposerTray`](../sessions/components/outputs/ComposerTray.tsx)
   for bookmarks and shared artifacts, newest first, plus the tasks and preview. URL previews show a
   sandboxed iframe on hover and open in a new tab. Screen previews show a passive live canvas and
   open or focus a Screen pane without opening a private agent Session or taking input control.
   Tray, overview, and historical preview messages share Workspace's preview presentation.
-  While a request is pending, its `replies` appear as buttons inside the question's bubble; tapping
-  one posts its label directly, with no draft. A request with an `action` shows it instead in
-  `RequestAction`, an amber container below the message and outside its collapse, holding the
-  replies; once the user replies, it recedes to one muted line. An "Input needed" button beside the
+  While a request is pending, its `replies` and a Resolve button appear inside the question's
+  bubble; tapping a reply posts its label directly, with no draft, and Resolve resolves it without
+  one. A request with an `action` shows it instead in `RequestAction`, an amber container below the
+  message and outside its collapse, holding the replies and Resolve; once acknowledged, it recedes
+  to one muted line. The sidebar's request preview offers the same replies and Resolve. An "Input needed" button beside the
   composer's audience previews `state.request`, its action first, and its attachments on hover and,
   on click, loads any older pages needed and scrolls to the question. Both leave once the user
-  replies.
+  replies or the request is resolved.
 - User and agent messages carry a bookmark toggle. While any bookmarks exist, a pill with their
   count leads the tray. Its list loads history through the oldest bookmark, and selecting one
   scrolls to its message the same way.
