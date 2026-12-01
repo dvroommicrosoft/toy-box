@@ -29,6 +29,12 @@ Each run follows one path:
 5. The caller returns after delivery starts. On completion, it releases the now-idle provider
    connection while preserving the result for inspection and follow-up.
 
+Failures nobody is watching surface as [workspace problems](../workspace/AGENTS.md) in the health
+indicator rather than only in the server log. An automation has one problem, `automation:<id>`: a
+start that throws or a run that ends failed or timed out reports it, and the next run that starts,
+or deleting the automation, resolves it. A scheduler tick that cannot claim due work reports
+`automation-scheduler`, which the next successful claim resolves.
+
 The session runtime owns every execution transition: the first turn publishes running, and the execution's end publishes idle or unread. Automation events only synchronize durable definition and schedule metadata. Every run recreates the session, so its `createdAt` in the Sessions catalog is when the last run started; a creation failure deletes the replacement and leaves the automation never run.
 
 ## Client synchronization

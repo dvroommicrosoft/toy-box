@@ -9,6 +9,8 @@ import {
   releaseIdleConnection,
 } from "@sessions/server/runtime";
 import { sharedMap } from "@/shared/server/processState";
+import { reportProblem, resolveProblems } from "@workspace/server/state/problems";
+import type { SessionCompletion } from "@sessions/model";
 import type { Automation, AutomationOptions } from "../model";
 import { AutomationDatabase } from "./database";
 
@@ -47,6 +49,7 @@ export async function deleteAutomation(automationId: string): Promise<boolean> {
   if (!(await database.get(automationId))) return false;
 
   await deleteSession(automationId);
+  resolveProblems(automationProblemId(automationId));
   const deleted = await database.delete(automationId);
   if (deleted) broadcast({ type: "automation.deleted", automationId });
   return deleted;
@@ -77,17 +80,48 @@ async function beginAutomationRun(automationId: string) {
     return { sessionId: automation.id, started: false };
   }
 
-  const receipt = await recreateSession(
-    automation.id,
-    { content: automation.prompt, model: automation.model },
-    { directory: automation.cwd, name: automation.title },
-  );
+  let receipt: Awaited<ReturnType<typeof recreateSession>>;
+  try {
+    receipt = await recreateSession(
+      automation.id,
+      { content: automation.prompt, model: automation.model },
+      { directory: automation.cwd, name: automation.title },
+    );
+  } catch (error) {
+    reportRunProblem(automation, `Could not start: ${errorText(error)}`);
+    throw error;
+  }
+  resolveProblems(automationProblemId(automation.id));
 
   void receipt
     .waitForCompletion()
-    .then(() => releaseIdleConnection(automation.id))
+    .then((completion) => {
+      if (completion.status !== "completed") reportRunProblem(automation, runFailure(completion));
+      return releaseIdleConnection(automation.id);
+    })
     .catch((error) => {
       console.error(`Failed to release automation run ${automation.id}:`, error);
     });
   return { sessionId: automation.id, started: true };
+}
+
+// One problem per automation: its last attempt's failure, until a run starts or it is deleted.
+function automationProblemId(automationId: string): string {
+  return `automation:${automationId}`;
+}
+
+function reportRunProblem(automation: Automation, message: string): void {
+  reportProblem(automationProblemId(automation.id), {
+    source: `Automation "${automation.title}"`,
+    message,
+  });
+}
+
+function runFailure(completion: SessionCompletion): string {
+  if (completion.status === "timed_out") return "Last run timed out";
+  return completion.error ? `Last run failed: ${completion.error}` : "Last run failed";
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
