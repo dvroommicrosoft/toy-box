@@ -16,7 +16,14 @@ import {
 import { open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "bun";
-import { CURRENT, RELEASES, REPOSITORY, servedRoot } from "./releases.ts";
+import {
+  CURRENT,
+  type Deploy,
+  RELEASES,
+  REPOSITORY,
+  recordDeploy,
+  servedRoot,
+} from "./releases.ts";
 
 const KEPT_RELEASES = 3;
 const LOCK = join(RELEASES, "deploy.lock");
@@ -40,6 +47,10 @@ await withLock(async () => {
   }
 
   log(`Deploying ${short(sha)} to ${release}`);
+  const startedAt = Date.now();
+  const steps: Deploy["steps"] = {};
+  const record = (outcome: Deploy["outcome"]) =>
+    recordDeploy({ sha, startedAt, endedAt: Date.now(), outcome, steps });
   if (existsSync(release)) await git("worktree", "remove", "--force", release).nothrow();
   rmSync(release, { recursive: true, force: true });
   await git("worktree", "prune");
@@ -56,8 +67,11 @@ await withLock(async () => {
     ["run", "test"],
   ]) {
     log(`bun ${step.join(" ")}`);
+    const started = Date.now();
     const result = await $`${process.execPath} ${step}`.cwd(release).env(env).nothrow();
+    steps[step.join(" ")] = (Date.now() - started) / 1000;
     if (result.exitCode !== 0) {
+      record("failed");
       log(
         `Not deployed: bun ${step.join(" ")} failed in ${release}. The current release is unchanged.`,
       );
@@ -70,6 +84,7 @@ await withLock(async () => {
   rmSync(next, { force: true });
   symlinkSync(release, next);
   renameSync(next, CURRENT);
+  record("deployed");
   log(`Deployed ${short(sha)}.`);
   await prune(release);
   if (process.env.TOY_BOX_DEPLOY_RESTART !== "0") {

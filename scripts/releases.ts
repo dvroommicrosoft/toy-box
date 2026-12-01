@@ -2,7 +2,7 @@
 // edits in this checkout never reach the running server until they're committed, deployed, and
 // restarted. Without a release, 3100 serves this checkout.
 
-import { existsSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -13,4 +13,29 @@ export const CURRENT = join(RELEASES, "current");
 /** The checkout 3100 serves: the current release, or this checkout before the first deploy. */
 export function servedRoot(): string {
   return existsSync(CURRENT) ? realpathSync(CURRENT) : REPOSITORY;
+}
+
+/** The deploy log: one JSON line per deploy that ran its checks, oldest first. */
+export const DEPLOYS = join(RELEASES, "deploys.jsonl");
+
+/** One run of deploy.ts's checks on a commit; times are epoch milliseconds. */
+export type Deploy = {
+  sha: string;
+  startedAt: number;
+  endedAt: number;
+  outcome: "deployed" | "failed";
+  /** Seconds each step took, in the order they ran; a failed deploy ends with the failed step. */
+  steps: Record<string, number>;
+};
+
+export function readDeploys(): Deploy[] {
+  if (!existsSync(DEPLOYS)) return [];
+  return readFileSync(DEPLOYS, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Deploy);
+}
+
+export function recordDeploy(deploy: Deploy) {
+  appendFileSync(DEPLOYS, `${JSON.stringify(deploy)}\n`);
 }
