@@ -23,6 +23,7 @@ import {
   removeChannelArtifact,
   removeChannelMember,
   resolveChannelRequest,
+  retryChannelAgent,
   runChannelRoutine,
   updateChannelMember,
 } from "@channels/server/functions";
@@ -60,6 +61,10 @@ export const channelMutations = {
   runRoutine: (channelId: string) =>
     mutationOptions({
       mutationFn: (routineId: string) => runChannelRoutine({ data: { channelId, routineId } }),
+    }),
+  retryAgent: (channelId: string) =>
+    mutationOptions({
+      mutationFn: (agentId: string) => retryChannelAgent({ data: { channelId, agentId } }),
     }),
   deleteRoutine: (channelId: string) =>
     mutationOptions({

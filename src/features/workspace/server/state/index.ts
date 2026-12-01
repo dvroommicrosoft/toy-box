@@ -8,7 +8,7 @@ import { SerialTaskQueue } from "@/shared/serialTaskQueue";
 import { broadcast } from "@workspace/server/events";
 import { getInstalledVersion } from "../installation";
 import { getEnvironment } from "./environment";
-import { deleteSavedDraft, getSavedDrafts, saveDraft } from "./drafts";
+import { deleteSavedDraft, getSavedDrafts, persistDraft, saveDraft } from "./drafts";
 import { getProblems } from "./problems";
 import { getSettings, saveSettings } from "./settings";
 
@@ -43,6 +43,7 @@ async function commitSettingsChange(patch: Partial<Settings>): Promise<Settings>
 /** Drops a deleted session's draft and the settings that reference it. */
 export function deleteSessionWorkspaceState(sessionId: string): Promise<void> {
   deleteSavedDraft(`session:${sessionId}`);
+  void persistDraft(`session:${sessionId}`).catch(reportDraftFailure);
   // Reading inside the queue keeps this read-filter-write from racing a pin toggle.
   return settingsChangeQueue.enqueue(async () => {
     const { pinnedSessionIds, hyperSessionId } = await getSettings();
@@ -58,5 +59,11 @@ export function deleteSessionWorkspaceState(sessionId: string): Promise<void> {
 /** Stamp a draft with server time, then broadcast it iff it changed. */
 export function updateDraft(key: DraftKey, text: string, origin: string): void {
   const draft = saveDraft(key, text, origin);
-  if (draft) broadcast({ type: "draft.changed", key, draft });
+  if (!draft) return;
+  broadcast({ type: "draft.changed", key, draft });
+  void persistDraft(key).catch(reportDraftFailure);
+}
+
+function reportDraftFailure(error: unknown) {
+  console.error("Unable to persist a draft:", error);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, onTestFinished, test } from "bun:test";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { openTestDatabase } from "@/server/testFixtures";
-import { deleteSavedDraft } from "./drafts";
+import { deleteSavedDraft, restoreSavedDrafts } from "./drafts";
 import type { WorkspaceEvent } from "@workspace/model/events";
 import { DEFAULT_SETTINGS } from "@workspace/model/config/settings";
 import { deleteSessionWorkspaceState, getWorkspaceState, updateDraft, updateSettings } from ".";
@@ -97,6 +97,23 @@ describe("workspace state", () => {
     const state = await getWorkspaceState();
     expect(state.drafts[`session:${sessionId}`]).toMatchObject({
       text: "hello",
+      origin: "client-a",
+    });
+  });
+
+  test("restores a draft a restart dropped from memory", async () => {
+    await openTestDatabase();
+    const key = `channel:workspace-restore-${crypto.randomUUID()}` as const;
+    onTestFinished(() => deleteSavedDraft(key));
+
+    updateDraft(key, "unsent", "client-a");
+    await Bun.sleep(10);
+    deleteSavedDraft(key);
+    expect((await getWorkspaceState()).drafts[key]).toBeUndefined();
+
+    await restoreSavedDrafts();
+    expect((await getWorkspaceState()).drafts[key]).toMatchObject({
+      text: "unsent",
       origin: "client-a",
     });
   });
