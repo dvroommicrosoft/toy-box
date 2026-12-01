@@ -13,13 +13,20 @@ import type {
   SessionSubscriptionEvent,
   SessionSystemMessage,
 } from "@sessions/model";
+import { applySessionEvent } from "@sessions/model/reducer";
 import { latestMessages } from "@sessions/model/transcriptPages";
+import { setSessionActivity } from "@sessions/server/state/activity";
 import * as sessionRegistry from "@sessions/server/state/registry";
-import { loadSessionSnapshot, refreshSessionSnapshot } from "@sessions/server/state/snapshots";
+import {
+  cacheSnapshot,
+  loadSessionSnapshot,
+  refreshSessionSnapshot,
+} from "@sessions/server/state/snapshots";
 import { broadcast } from "@workspace/server/events";
 import { deleteOwnedSessions } from "@/server/managedSessions";
 import { getProcessValue, sharedMap } from "@/shared/server/processState";
 import { recordInterruption } from "../state/interruptions";
+import { nextRevision } from "./eventLog";
 import {
   completionResult,
   SessionExecution,
@@ -157,6 +164,21 @@ export async function rewindSession(sessionId: string, timestamp: string): Promi
   // SessionExecution, so notify other browser clients through the shared plane.
   broadcast({ type: "session.touched", sessionId });
   return snapshot;
+}
+
+/** End an idle session's transcript with an error no turn reported, such as a resume that could
+ *  not start, and mark it unread so the sidebar flags it and open panes resubscribe. The error
+ *  lives in the cached snapshot, so a rebuild from provider history drops it. A live execution
+ *  owns its own state and is left alone. */
+export async function recordSessionFailure(sessionId: string, error: string): Promise<void> {
+  if (executions.has(sessionId)) return;
+  const snapshot = await loadSessionSnapshot(sessionId);
+  if (executions.has(sessionId)) return;
+  cacheSnapshot(sessionId, {
+    ...applySessionEvent(snapshot, { type: "end", reason: "error", error }),
+    revision: nextRevision(),
+  });
+  setSessionActivity(sessionId, "unread");
 }
 
 /** Filesystem observation refreshes artifact membership for active sessions. */
