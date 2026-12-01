@@ -48,11 +48,18 @@ export class TerminalRuntime {
     const session = this.#sessions.get(clientId);
     if (!session) {
       if (this.#sessions.size >= MAX_SESSIONS) {
-        peer.close(undefined, "max-sessions");
+        reject(peer, `Too many terminals are open (${MAX_SESSIONS}).`, "max-sessions");
         return;
       }
 
-      this.#sessions.set(clientId, this.#start(clientId, peer, cols, rows, shell));
+      try {
+        this.#sessions.set(clientId, this.#start(clientId, peer, cols, rows, shell));
+      } catch (error) {
+        console.error("[terminal] Unable to start shell:", error);
+        const message = error instanceof Error ? error.message : String(error);
+        reject(peer, `Unable to start ${shell ?? process.env.SHELL ?? "bash"}: ${message}`);
+        return;
+      }
       peer.send(JSON.stringify({ type: "ready", resumed: false } satisfies TerminalServerMessage));
       return;
     }
@@ -163,10 +170,31 @@ export class TerminalRuntime {
       })
       .catch((error) => {
         console.error("[terminal] PTY exited with error:", error);
+        if (this.#sessions.get(clientId) !== session) return;
+
+        this.#sessions.delete(clientId);
+        session.orphanClose.cancel();
+        send(
+          session,
+          JSON.stringify({
+            type: "error",
+            message: `The terminal stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`,
+          } satisfies TerminalServerMessage),
+        );
       });
 
     return session;
   }
+}
+
+/** Tells a socket why its terminal can't start, then closes it. */
+function reject(peer: TerminalPeer, message: string, reason?: string) {
+  try {
+    peer.send(JSON.stringify({ type: "error", message } satisfies TerminalServerMessage));
+  } catch (error) {
+    console.error("[terminal] Error sending to socket:", error);
+  }
+  peer.close(undefined, reason);
 }
 
 /** Sends to the session's socket, skipping one that has fallen too far behind. */
