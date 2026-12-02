@@ -632,12 +632,15 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   Channel-wide.
   `useTranscriptViewport` owns the virtualizer and where the reader looks: landing on the first
   unread row or the end, following the reader's own post, revealing a message on demand, and paging
-  history. Paging continues while the first row, or an empty view, is in view, so a sparse view
-  fetches pages instead of asking the server to filter. TanStack Virtual's mutable instance stays
+  history. A revealed message flashes once, so the eye lands on it. Paging continues while the
+  first row, or an empty view, is in view, so a sparse view fetches pages instead of asking the
+  server to filter. TanStack Virtual's mutable instance stays
   inside that hook, which the compiler skips.
   The unread divider comes from the read position on arrival and holds while it's read, so arrivals
   during reading are never marked. A flagged question is marked until a user message references it
-  or a `request_resolved` closes it. The activity row shows working agents; waiting shows in the
+  or a `request_resolved` closes it. That system line names the request by the truncated first
+  plain-text line of its action, or else its body, which reveals the request when clicked; a request
+  outside the loaded messages shows only its sequence. The activity row shows working agents; waiting shows in the
   overview, since a request already marks what the user needs to answer.
 - Beside the composer's audience, each agent in an `error` status shows its name and error with a
   Retry button, until the agent next runs. The status lives in Worker metadata, so it survives a

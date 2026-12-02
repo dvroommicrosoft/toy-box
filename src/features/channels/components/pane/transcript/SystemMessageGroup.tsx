@@ -15,10 +15,12 @@ import {
 import type {
   ChannelAgentIdentity,
   ChannelActor,
+  ChannelConversationMessage,
   ChannelRoutine,
   ChannelSystemMessage,
   ChannelSystemMessageContent,
 } from "@channels/model";
+import { notificationPlainText, truncateNotificationText } from "@channels/model/notificationText";
 import type { WorkspaceFile } from "@files/model";
 import { useRevealFile } from "@files/useRevealFile";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
@@ -38,15 +40,24 @@ type Contents<Kind extends SystemMessageKind> = [ContentByKind[Kind], ...Content
 type PresentationContext = {
   agent: (id: string) => ChannelAgentIdentity;
   revealFile: (file: WorkspaceFile) => void;
+  /** The loaded user or agent message with this sequence. */
+  message: (sequence: number) => ChannelConversationMessage | undefined;
+  showMessage: (sequence: number) => void;
 };
 
 /** One system message, or a merged run of joins or of one actor's removals or artifact changes. */
-export function SystemMessageGroup({ messages }: { messages: readonly ChannelSystemMessage[] }) {
+export function SystemMessageGroup({
+  messages,
+  message,
+  showMessage,
+}: {
+  messages: readonly ChannelSystemMessage[];
+} & Pick<PresentationContext, "message" | "showMessage">) {
   const { agent } = useChannelPane();
   const revealFile = useRevealFile();
   const { icon, content, tooltip } = presentSystemMessages(
     messages.map(({ content }) => content),
-    { agent, revealFile },
+    { agent, revealFile, message, showMessage },
   );
 
   // The icon sits in the avatar column, so events read as part of the conversation.
@@ -105,10 +116,15 @@ const SYSTEM_MESSAGES: {
   },
   request_resolved: {
     icon: <Check className="size-3.5 shrink-0" />,
-    present: ([{ actor, requestSequence, reason }], { agent }) => ({
+    present: ([{ actor, requestSequence, reason }], { agent, message, showMessage }) => ({
       content: (
         <>
-          {actorName(actor, agent)} resolved request {requestSequence}
+          {actorName(actor, agent)} resolved{" "}
+          <RequestExcerpt
+            request={message(requestSequence)}
+            sequence={requestSequence}
+            showMessage={showMessage}
+          />
           {reason && (
             <>
               : <Value text={reason} />
@@ -245,6 +261,39 @@ function artifactContent(
       </>
     ),
   };
+}
+
+const MAX_EXCERPT_LENGTH = 60;
+
+/** The request's first line of plain text, its action's when it has one, which reveals it; only its
+ *  sequence while it isn't loaded. */
+function RequestExcerpt({
+  request,
+  sequence,
+  showMessage,
+}: {
+  request: ChannelConversationMessage | undefined;
+  sequence: number;
+  showMessage: PresentationContext["showMessage"];
+}) {
+  const [line] = request
+    ? notificationPlainText(request.action ?? request.content).split("\n", 1)
+    : [];
+  if (!line) return <>request {sequence}</>;
+  return (
+    <>
+      &ldquo;
+      <button
+        type="button"
+        title={line}
+        className="font-medium text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => showMessage(sequence)}
+      >
+        {truncateNotificationText(line, MAX_EXCERPT_LENGTH)}
+      </button>
+      &rdquo;
+    </>
+  );
 }
 
 const MAX_VALUE_LENGTH = 120;

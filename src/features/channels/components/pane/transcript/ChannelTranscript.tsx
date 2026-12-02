@@ -1,6 +1,10 @@
 import { useImperativeHandle, useState, type RefObject } from "react";
 import { WorkingAgents } from "@channels/components/agents/WorkingAgents";
-import type { ChannelMessage } from "@channels/model";
+import {
+  isChannelSystemMessage,
+  type ChannelConversationMessage,
+  type ChannelMessage,
+} from "@channels/model";
 import { TranscriptSkeleton } from "@/shared/messages/TranscriptSkeleton";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { ScrollToBottomButton } from "@/shared/ui/scroll-to-bottom-button";
@@ -63,6 +67,11 @@ export function ChannelTranscript({
     loadPrevious: onLoadPrevious,
   });
   useImperativeHandle(handleRef, () => ({ followNextPost, showMessage }));
+  const message = (sequence: number) =>
+    messages.find(
+      (message): message is ChannelConversationMessage =>
+        message.sequence === sequence && !isChannelSystemMessage(message),
+    );
 
   return (
     <div className="relative h-full bg-panel">
@@ -89,7 +98,7 @@ export function ChannelTranscript({
                   className="absolute top-0 left-0 w-full px-4"
                 >
                   {row.divider && <TranscriptDivider {...row.divider} />}
-                  <TranscriptRowContent row={row} />
+                  <TranscriptRowContent row={row} message={message} showMessage={showMessage} />
                   {/* Inside the last row, so the virtualizer measures it with the transcript. */}
                   {virtualItem.index === rows.length - 1 && <WorkingActivity />}
                 </div>
@@ -104,14 +113,24 @@ export function ChannelTranscript({
 }
 
 /** A user's message, one agent's run, or merged system messages. */
-function TranscriptRowContent({ row }: { row: TranscriptRow }) {
+function TranscriptRowContent({
+  row,
+  message,
+  showMessage,
+}: {
+  row: TranscriptRow;
+  message: (sequence: number) => ChannelConversationMessage | undefined;
+  showMessage: (sequence: number) => void;
+}) {
   switch (row.type) {
     case "user":
       return <ChannelUserMessage message={row.message} />;
     case "agent":
       return <AgentRun agentId={row.agentId} entries={row.entries} />;
     case "system":
-      return <SystemMessageGroup messages={row.messages} />;
+      return (
+        <SystemMessageGroup messages={row.messages} message={message} showMessage={showMessage} />
+      );
   }
 }
 

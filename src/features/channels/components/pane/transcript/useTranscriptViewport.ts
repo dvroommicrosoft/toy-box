@@ -155,7 +155,7 @@ function estimatedRowHeight(row: TranscriptRow): number {
   }
 }
 
-/** Reveal a message within its row, bringing a virtualized row into view first. */
+/** Reveal a message within its row, bringing a virtualized row into view first, and flash it. */
 function scrollToMessage(
   root: HTMLElement,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
@@ -171,4 +171,19 @@ function scrollToMessage(
   } else {
     virtualizer.scrollToIndex(index, { align: "start", behavior: "smooth" });
   }
+  flashMessage(root, sequence);
+}
+
+/** Flash the message once, waiting up to a second for a virtualized row to mount as it scrolls
+ *  into view. */
+function flashMessage(root: HTMLElement, sequence: number, frames = 60) {
+  const element = root.querySelector<HTMLElement>(`[data-sequence="${sequence}"]`);
+  if (!element) {
+    if (frames > 0) requestAnimationFrame(() => flashMessage(root, sequence, frames - 1));
+    return;
+  }
+  // Re-adding the attribute after a style flush restarts a flash already under way.
+  element.removeAttribute("data-revealed");
+  void element.offsetWidth;
+  element.setAttribute("data-revealed", "");
 }
