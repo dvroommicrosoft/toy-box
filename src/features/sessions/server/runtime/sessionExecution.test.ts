@@ -727,6 +727,27 @@ describe("SessionExecution queued messages", () => {
     },
   );
 
+  test("stays running while a background agent works after the turn goes idle", async () => {
+    const sessionId = "session-background-agent";
+    cleanUpExecutionAfterTest(sessionId);
+    const { session, emit } = makeControllableSession();
+    const execution = new SessionExecution(sessionId, session, mock());
+    await execution.deliver(userMessage("go"));
+    const activity = () => realSessionActivity.getSessionActivity(sessionId)?.status;
+
+    emit({
+      type: "tool_start",
+      toolName: "agent",
+      toolCallId: "explore",
+      arguments: { mode: "background" },
+    });
+    emit({ type: "status", status: "background" });
+    expect(activity()).toBe("running");
+
+    emit({ type: "tool_end", toolCallId: "explore", success: true });
+    expect(activity()).toBe("background");
+  });
+
   test("an immediate message queues normally while another queued message is being sent", async () => {
     const sessionId = "session-provider-busy-submission";
     cleanUpExecutionAfterTest(sessionId);

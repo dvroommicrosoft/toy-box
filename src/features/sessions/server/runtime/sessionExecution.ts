@@ -68,6 +68,7 @@ export class SessionExecution {
   #abortRequested = false;
   #providerAbort?: Promise<void>;
   #finished = false;
+  readonly #backgroundAgents = new Set<string>();
 
   constructor(
     sessionId: string,
@@ -357,18 +358,37 @@ export class SessionExecution {
   #emit(event: SessionEvent): void {
     const published = this.#log.publish(event);
     this.#sessionState = applySessionEvent(this.#sessionState, published);
+    const agentsChanged = this.#trackBackgroundAgents(published);
     if (
+      agentsChanged ||
       published.type === "status" ||
       published.type === "question_requested" ||
       published.type === "question_resolved" ||
       published.type === "question_cancelled"
     ) {
-      const status = this.#sessionState.status === "background" ? "background" : "running";
+      // A subagent still working is the session's work. Only background shells leave it in the background.
+      const status =
+        this.#sessionState.status === "background" && this.#backgroundAgents.size === 0
+          ? "background"
+          : "running";
       setSessionActivity(
         this.sessionId,
         hasBlockingSessionQuestion(this.#sessionState) ? "waiting" : status,
       );
     }
+  }
+
+  /** Whether this event started or ended a background agent call. */
+  #trackBackgroundAgents(event: SessionEvent): boolean {
+    if (
+      event.type === "tool_start" &&
+      event.toolName === "agent" &&
+      event.arguments.mode === "background"
+    ) {
+      this.#backgroundAgents.add(event.toolCallId);
+      return true;
+    }
+    return event.type === "tool_end" && this.#backgroundAgents.delete(event.toolCallId);
   }
 
   // ── Internal helpers ─────────────────────────────────────────────────
