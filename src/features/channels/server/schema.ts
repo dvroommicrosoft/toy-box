@@ -161,4 +161,8 @@ export default [
     ALTER TABLE channel_messages
       ADD COLUMN action TEXT CHECK (action IS NULL OR request = 1);
   `,
+  `
+    ALTER TABLE channel_messages
+      ADD COLUMN reply_to_sequence INTEGER;
+  `,
 ];

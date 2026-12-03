@@ -24,6 +24,7 @@ import {
 import { channelMutations } from "@channels/mutations";
 import { useRevealFile } from "@files/useRevealFile";
 import { ComposerTray } from "@sessions/components/outputs/ComposerTray";
+import { ChannelQuote } from "./ChannelQuote";
 import { RequestReplies } from "@channels/components/RequestReplies";
 import { useSavedDraft } from "@workspace/hooks/useSavedDraft";
 import { Composer, ComposerSendButton } from "@/shared/composers/Composer";
@@ -37,10 +38,8 @@ import { WorkspacePreview } from "@sessions/components/outputs/WorkspacePreview"
 
 /** Starts a message from elsewhere in the pane, continuing whatever draft exists. */
 export type ChannelComposerHandle = {
-  /** Addresses the draft to an agent by mentioning it first. */
-  reply: (agent: ChannelAgent) => void;
-  /** Addresses the draft to a request. */
-  replyToRequest: (sequence: number) => void;
+  /** Quotes a message in the draft, answering it while it's an open request. */
+  reply: (message: ChannelConversationMessage) => void;
   /** Begins a mention, so its menu can address or add an agent. */
   mention: () => void;
   /** Answers a request without touching the draft; a failure shows in the composer. */
@@ -59,7 +58,10 @@ export function ChannelComposer({
   state?: ChannelState;
   handleRef: RefObject<ChannelComposerHandle | null>;
   onSubmit: (
-    message: Pick<PostChannelMessageInput, "content" | "attachments" | "answersRequestSequence">,
+    message: Pick<
+      PostChannelMessageInput,
+      "content" | "attachments" | "answersRequestSequence" | "replyToSequence"
+    >,
   ) => Promise<unknown>;
   /** Shows a message in the transcript, loading older history through it first when needed. */
   onShowMessage: (sequence: number) => void;
@@ -70,8 +72,11 @@ export function ChannelComposer({
   const diff = channelTasksDiff(channel?.tasks ?? []);
   const requests = state?.requests ?? [];
   const needsReply = channel ? channelHasPendingRequest(channel) : false;
-  const [answeringRequestSequence, setAnsweringRequestSequence] = useState<number>();
-  const { lead, members, agents, bookmarks, presence } = useChannelPane();
+  const [replyingTo, setReplyingTo] = useState<number>();
+  const { lead, members, agents, bookmarks, presence, agent } = useChannelPane();
+  // A reply answers its request while it's open, and otherwise only quotes it.
+  const answering =
+    replyingTo !== undefined && requests.some(({ sequence }) => sequence === replyingTo);
   const artifacts = channelArtifactsNewestFirst(state?.artifacts ?? []).map(
     ({ file, title, sharedAt }) => ({ file, label: title, time: Date.parse(sharedAt) }),
   );
@@ -80,11 +85,13 @@ export function ChannelComposer({
     onSend: async (message) => {
       await onSubmit({
         ...message,
-        ...(answeringRequestSequence !== undefined
-          ? { answersRequestSequence: answeringRequestSequence }
-          : {}),
+        ...(replyingTo === undefined
+          ? {}
+          : answering
+            ? { answersRequestSequence: replyingTo }
+            : { replyToSequence: replyingTo }),
       });
-      setAnsweringRequestSequence(undefined);
+      setReplyingTo(undefined);
     },
     disabled: !state,
   });
@@ -97,17 +104,18 @@ export function ChannelComposer({
     sender: { type: "user" },
     lead,
     members,
-    acknowledgedRequest: answeringRequestSequence !== undefined,
+    acknowledgedRequest: answering,
   });
 
   useImperativeHandle(handleRef, () => ({
-    reply: (agent) => {
-      const mention = `@${agentHandleFromName(agent.name)} `;
-      if (!draft.value.startsWith(mention)) draft.setValue(`${mention}${draft.value}`);
-      draft.focus();
-    },
-    replyToRequest: (sequence) => {
-      setAnsweringRequestSequence(sequence);
+    reply: (message) => {
+      setReplyingTo(message.sequence);
+      // An answer reaches the lead already; any other reply wakes its sender by mentioning it.
+      const isOpenRequest = requests.some(({ sequence }) => sequence === message.sequence);
+      if (!isOpenRequest && message.sender.type === "agent") {
+        const mention = `@${agentHandleFromName(agent(message.sender.agentId).name)} `;
+        if (!draft.value.startsWith(mention)) draft.setValue(`${mention}${draft.value}`);
+      }
       draft.focus();
     },
     mention: () => {
@@ -130,25 +138,34 @@ export function ChannelComposer({
     <Composer
       draft={draft}
       tray={
-        <ComposerTray
-          artifacts={artifacts}
-          checklist={checklist}
-          artifactTimeLabel="Shared"
-          checklistLabel="Tasks"
-          checklistHeaderDetail={diff && <TaskDiff diff={diff} />}
-          leadingOutput={
-            state &&
-            bookmarks.length > 0 && (
-              <ChannelBookmarks
-                messages={state.messages}
-                onShow={onShowMessage}
-                onLoad={onLoadPrevious}
-              />
-            )
-          }
-          extraOutput={channel?.preview && <WorkspacePreview preview={channel.preview} />}
-          onOpenArtifact={openArtifact}
-        />
+        <>
+          {replyingTo !== undefined && (
+            <ChannelQuote
+              sequence={replyingTo}
+              onClear={() => setReplyingTo(undefined)}
+              className="mx-2 mt-2 w-[calc(100%-1rem)]"
+            />
+          )}
+          <ComposerTray
+            artifacts={artifacts}
+            checklist={checklist}
+            artifactTimeLabel="Shared"
+            checklistLabel="Tasks"
+            checklistHeaderDetail={diff && <TaskDiff diff={diff} />}
+            leadingOutput={
+              state &&
+              bookmarks.length > 0 && (
+                <ChannelBookmarks
+                  messages={state.messages}
+                  onShow={onShowMessage}
+                  onLoad={onLoadPrevious}
+                />
+              )
+            }
+            extraOutput={channel?.preview && <WorkspacePreview preview={channel.preview} />}
+            onOpenArtifact={openArtifact}
+          />
+        </>
       }
       completions={{
         sources: [
@@ -163,15 +180,6 @@ export function ChannelComposer({
       controls={
         <>
           <ChannelAudience audience={audience} agentCount={agents.length} />
-          {answeringRequestSequence !== undefined && (
-            <button
-              type="button"
-              className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400"
-              onClick={() => setAnsweringRequestSequence(undefined)}
-            >
-              Replying to question #{answeringRequestSequence} · Clear
-            </button>
-          )}
           {agents.map((agent) => {
             const status = presence[agent.id];
             return (

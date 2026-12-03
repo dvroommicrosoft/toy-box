@@ -2,7 +2,13 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CatchBoundary } from "@tanstack/react-router";
 import { AlertCircle, MessagesSquare, UserRound } from "lucide-react";
-import { channelAgentIdentity, channelLead, linkedArtifact } from "@channels/model";
+import {
+  channelAgentIdentity,
+  channelLead,
+  isChannelSystemMessage,
+  linkedArtifact,
+  type ChannelConversationMessage,
+} from "@channels/model";
 import { channelMutations } from "@channels/mutations";
 import { useChannel } from "@channels/useChannel";
 import { useRevealFile } from "@files/useRevealFile";
@@ -80,8 +86,13 @@ function ChannelContent({
         presence,
         bookmarks: state?.bookmarks ?? [],
         bookmark: (sequence, bookmarked) => bookmark({ channelId, sequence, bookmarked }),
-        reply: (agent) => composerRef.current?.reply(agent),
-        replyToRequest: (sequence) => composerRef.current?.replyToRequest(sequence),
+        message: (sequence) =>
+          state?.messages.find(
+            (message): message is ChannelConversationMessage =>
+              message.sequence === sequence && !isChannelSystemMessage(message),
+          ),
+        showMessage: (sequence) => transcriptRef.current?.showMessage(sequence),
+        reply: (message) => composerRef.current?.reply(message),
         answer: (sequence, content) => composerRef.current?.answer(sequence, content),
         resolve: (sequence) => resolveRequest({ channelId, requestId: sequence }),
         mention: () => composerRef.current?.mention(),

@@ -48,7 +48,7 @@ function AgentMessage({
   entry: AgentRunEntry;
   agent: ChannelAgentIdentity;
 }) {
-  const { reply, replyToRequest, answer, resolve, bookmarks } = useChannelPane();
+  const { reply, answer, resolve, bookmarks } = useChannelPane();
   const textRef = useRef<HTMLDivElement>(null);
   const { collapsed, clamped, toggle } = useShowMore(textRef, message.content, collapsible);
   const attachments = message.attachments ?? [];
@@ -123,9 +123,7 @@ function AgentMessage({
                           ? `Reply to request ${message.sequence}`
                           : `Reply to ${agent.name}`
                       }
-                      onClick={() =>
-                        request === "pending" ? replyToRequest(message.sequence) : reply(agent)
-                      }
+                      onClick={() => reply(message)}
                     >
                       <Reply aria-hidden />
                     </Button>
