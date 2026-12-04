@@ -20,6 +20,7 @@ import { Route as MemberModelsRoute } from "./channels/$channelId.members.$agent
 import { Route as MemberRoute } from "./channels/$channelId.members.$agentId";
 import { Route as MessagesRoute } from "./channels/$channelId.messages";
 import { Route as ReadRoute } from "./channels/$channelId.read";
+import { Route as ResolveRoute } from "./channels/$channelId.requests.$sequence.resolve";
 import { Route as RoutineRunRoute } from "./channels/$channelId.routines.$routineId.run";
 import { Route as RoutineRoute } from "./channels/$channelId.routines.$routineId";
 
@@ -126,6 +127,44 @@ test("reading answers the user's cursor, and bookmarks map their verbs to idempo
   }
 });
 
+test("resolving answers 204, records the user's reason once, and ignores what isn't open", async () => {
+  const { channel, channels } = await openChannel();
+  const deliver = spyOn(sessionRuntime, "deliverSessionMessage").mockResolvedValue({
+    disposition: "started",
+    waitForCompletion: async () => ({ status: "completed" }),
+  });
+  onTestFinished(() => deliver.mockRestore());
+  const ask = async (id: string) => {
+    const lead = { type: "agent", agentId: channel.id } as const;
+    const message = { id, channelId: channel.id, sender: lead, content: id, request: true };
+    return (await channels.appendMessage(message)).events[0]!.message.sequence;
+  };
+  const first = await ask("first");
+  const second = await ask("second");
+  const resolve = (sequence: number | string, init: RequestInit = { method: "POST" }) =>
+    call(ResolveRoute, { channelId: channel.id, sequence: `${sequence}` }, init);
+
+  expect((await resolve(first, json("POST", { reason: "Settled in person." }))).status).toBe(204);
+  expect((await resolve(second)).status).toBe(204);
+  expect(await channels.listOpenRequests(channel.id)).toEqual([]);
+  const resolutions = (await channels.listMessagesAfter(channel.id)).slice(2);
+  expect(resolutions.map(({ content }) => content)).toEqual([
+    {
+      type: "request_resolved",
+      actor: { type: "user" },
+      requestSequence: first,
+      reason: "Settled in person.",
+    },
+    { type: "request_resolved", actor: { type: "user" }, requestSequence: second, reason: null },
+  ]);
+  expect(deliver).toHaveBeenCalledTimes(2);
+
+  for (const sequence of [first, resolutions[0]!.sequence, 99])
+    expect((await resolve(sequence, json("POST", {}))).status).toBe(204);
+  expect(await channels.listMessagesAfter(channel.id)).toHaveLength(4);
+  expect(deliver).toHaveBeenCalledTimes(2);
+});
+
 test("requests that can't name a valid command answer 400 before reaching the Channel", async () => {
   const { channel, channels } = await openChannel();
   const params = { channelId: channel.id };
@@ -153,6 +192,14 @@ test("requests that can't name a valid command answer 400 before reaching the Ch
       { ...params, sequence },
       { method: "PUT" },
     ]),
+    ...["0", "1.5", "bad"].map((sequence): Call => [
+      ResolveRoute,
+      { ...params, sequence },
+      { method: "POST" },
+    ]),
+    [ResolveRoute, { ...params, sequence: "1" }, json("POST", { reason: "" })],
+    [ResolveRoute, { ...params, sequence: "1" }, json("POST", { requestId: 2 })],
+    [ResolveRoute, { ...params, sequence: "1" }, malformed],
   ];
   for (const [route, params, init, query] of rows) {
     const response = await call(route, params, init, query);
@@ -180,6 +227,7 @@ test("missing Channels and resources, the lead, and other Channels' members answ
     [MessagesRoute, missing, json("POST", { id: "m", content: "Hi" })],
     [ReadRoute, missing, json("POST", { sequence: 0 })],
     [BookmarkRoute, { ...missing, sequence: "1" }, { method: "PUT" }],
+    [ResolveRoute, { ...missing, sequence: "1" }, { method: "POST" }],
     [ChannelRoute, missing, json("PATCH", { name: "Gone" })],
     [ChannelRoute, missing, { method: "DELETE" }],
     [RoutineRunRoute, { channelId: channel.id, routineId: "missing" }, { method: "POST" }],

@@ -36,6 +36,7 @@ import { Route as ApiV1ChannelsChannelIdDotroutinesDotroutineIdRouteImport } fro
 import { Route as ApiV1PushRegistrationIDDottopicsDottopicRouteImport } from './../push/routes/v1/push/$registrationID.topics.$topic'
 import { Route as ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRouteImport } from './../channels/routes/v1/channels/$channelId.agents.$agentId.retry'
 import { Route as ApiV1ChannelsChannelIdDotmembersDotagentIdDotmodelsRouteImport } from './../channels/routes/v1/channels/$channelId.members.$agentId.models'
+import { Route as ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRouteImport } from './../channels/routes/v1/channels/$channelId.requests.$sequence.resolve'
 import { Route as ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRouteImport } from './../channels/routes/v1/channels/$channelId.routines.$routineId.run'
 
 const indexRoute = indexRouteImport.update({
@@ -185,6 +186,12 @@ const ApiV1ChannelsChannelIdDotmembersDotagentIdDotmodelsRoute =
     path: '/models',
     getParentRoute: () => ApiV1ChannelsChannelIdDotmembersDotagentIdRoute,
   } as any)
+const ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute =
+  ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRouteImport.update({
+    id: '/requests/$sequence/resolve',
+    path: '/requests/$sequence/resolve',
+    getParentRoute: () => ApiV1ChannelsChannelIdRoute,
+  } as any)
 const ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRoute =
   ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRouteImport.update({
     id: '/run',
@@ -220,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/push/$registrationID/topics/$topic': typeof ApiV1PushRegistrationIDDottopicsDottopicRoute
   '/api/v1/channels/$channelId/agents/$agentId/retry': typeof ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute
   '/api/v1/channels/$channelId/members/$agentId/models': typeof ApiV1ChannelsChannelIdDotmembersDotagentIdDotmodelsRoute
+  '/api/v1/channels/$channelId/requests/$sequence/resolve': typeof ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute
   '/api/v1/channels/$channelId/routines/$routineId/run': typeof ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRoute
 }
 export interface FileRoutesByTo {
@@ -250,6 +258,7 @@ export interface FileRoutesByTo {
   '/api/v1/push/$registrationID/topics/$topic': typeof ApiV1PushRegistrationIDDottopicsDottopicRoute
   '/api/v1/channels/$channelId/agents/$agentId/retry': typeof ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute
   '/api/v1/channels/$channelId/members/$agentId/models': typeof ApiV1ChannelsChannelIdDotmembersDotagentIdDotmodelsRoute
+  '/api/v1/channels/$channelId/requests/$sequence/resolve': typeof ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute
   '/api/v1/channels/$channelId/routines/$routineId/run': typeof ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRoute
 }
 export interface FileRoutesById {
@@ -281,6 +290,7 @@ export interface FileRoutesById {
   '/api/v1/push/$registrationID/topics/$topic': typeof ApiV1PushRegistrationIDDottopicsDottopicRoute
   '/api/v1/channels/$channelId/agents/$agentId/retry': typeof ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute
   '/api/v1/channels/$channelId/members/$agentId/models': typeof ApiV1ChannelsChannelIdDotmembersDotagentIdDotmodelsRoute
+  '/api/v1/channels/$channelId/requests/$sequence/resolve': typeof ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute
   '/api/v1/channels/$channelId/routines/$routineId/run': typeof ApiV1ChannelsChannelIdDotroutinesDotroutineIdDotrunRoute
 }
 export interface FileRouteTypes {
@@ -313,6 +323,7 @@ export interface FileRouteTypes {
     | '/api/v1/push/$registrationID/topics/$topic'
     | '/api/v1/channels/$channelId/agents/$agentId/retry'
     | '/api/v1/channels/$channelId/members/$agentId/models'
+    | '/api/v1/channels/$channelId/requests/$sequence/resolve'
     | '/api/v1/channels/$channelId/routines/$routineId/run'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -343,6 +354,7 @@ export interface FileRouteTypes {
     | '/api/v1/push/$registrationID/topics/$topic'
     | '/api/v1/channels/$channelId/agents/$agentId/retry'
     | '/api/v1/channels/$channelId/members/$agentId/models'
+    | '/api/v1/channels/$channelId/requests/$sequence/resolve'
     | '/api/v1/channels/$channelId/routines/$routineId/run'
   id:
     | '__root__'
@@ -373,6 +385,7 @@ export interface FileRouteTypes {
     | '/api/v1/push/$registrationID/topics/$topic'
     | '/api/v1/channels/$channelId/agents/$agentId/retry'
     | '/api/v1/channels/$channelId/members/$agentId/models'
+    | '/api/v1/channels/$channelId/requests/$sequence/resolve'
     | '/api/v1/channels/$channelId/routines/$routineId/run'
   fileRoutesById: FileRoutesById
 }
@@ -586,6 +599,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1ChannelsChannelIdDotmembersDotagentIdDotmodelsRouteImport
       parentRoute: typeof ApiV1ChannelsChannelIdDotmembersDotagentIdRoute
     }
+    '/api/v1/channels/$channelId/requests/$sequence/resolve': {
+      id: '/api/v1/channels/$channelId/requests/$sequence/resolve'
+      path: '/requests/$sequence/resolve'
+      fullPath: '/api/v1/channels/$channelId/requests/$sequence/resolve'
+      preLoaderRoute: typeof ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRouteImport
+      parentRoute: typeof ApiV1ChannelsChannelIdRoute
+    }
     '/api/v1/channels/$channelId/routines/$routineId/run': {
       id: '/api/v1/channels/$channelId/routines/$routineId/run'
       path: '/run'
@@ -650,6 +670,7 @@ interface ApiV1ChannelsChannelIdRouteChildren {
   ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute: typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
   ApiV1ChannelsChannelIdDotroutinesDotroutineIdRoute: typeof ApiV1ChannelsChannelIdDotroutinesDotroutineIdRouteWithChildren
   ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute: typeof ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute
+  ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute: typeof ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute
 }
 
 const ApiV1ChannelsChannelIdRouteChildren: ApiV1ChannelsChannelIdRouteChildren =
@@ -669,6 +690,8 @@ const ApiV1ChannelsChannelIdRouteChildren: ApiV1ChannelsChannelIdRouteChildren =
       ApiV1ChannelsChannelIdDotroutinesDotroutineIdRouteWithChildren,
     ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute:
       ApiV1ChannelsChannelIdDotagentsDotagentIdDotretryRoute,
+    ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute:
+      ApiV1ChannelsChannelIdDotrequestsDotsequenceDotresolveRoute,
   }
 
 const ApiV1ChannelsChannelIdRouteWithChildren =

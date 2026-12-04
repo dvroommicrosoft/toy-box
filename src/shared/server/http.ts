@@ -34,19 +34,31 @@ export async function respond(action: string, run: () => unknown): Promise<Respo
   }
 }
 
-/** Command bodies are JSON objects that cannot override the identities their route names. */
+/** Command bodies are JSON objects that cannot override the identities their route names. A
+ *  command whose fields are all optional may also send no body, which reads as `{}`. */
 export async function readInput<T>(
   request: Request,
   schema: z.ZodType<T>,
-  route: Record<string, string> = {},
+  route: Record<string, unknown> = {},
+  { optionalBody = false } = {},
 ): Promise<T> {
   const type = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  const body: unknown = type === "application/json" ? await request.json().catch(() => null) : null;
+  const text = await request.text();
+  const body: unknown =
+    optionalBody && !text ? {} : type === "application/json" ? parseJson(text) : null;
   if (!body || typeof body !== "object" || Array.isArray(body)) throw invalidRequest();
   if (Object.keys(route).some((key) => key in body)) throw invalidRequest();
   const input = schema.safeParse({ ...body, ...route });
   if (!input.success) throw invalidRequest();
   return input.data;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 export function invalidRequest(): Response {

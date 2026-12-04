@@ -355,7 +355,8 @@ Inbox Send does, then opens the running session's pane; "Run in Inbox" dispatche
   as `no-store` JSON, nothing as 204, and a `Response` as itself. A malformed request answers 400
   "Invalid request.", a `NotFoundError` 404, and any other `RefusalError` 422, each as `{ error }`
   in words a client can show. Anything else is logged and answers 500 "Unable to …", never an
-  internal message.
+  internal message. `readInput` reads a command's JSON object body; a command whose fields are all
+  optional passes `optionalBody`, so an empty body reads as `{}`.
 - [`routes/__root.tsx`](routes/__root.tsx) owns the document shell, global presentation providers,
   and initial Workspace hydration. Its stylesheet is co-located in the same route boundary.
 - [`routes/index.tsx`](routes/index.tsx) is the main composition root. It derives root panes

@@ -460,6 +460,11 @@ returns `{ seenThrough }`. Reading acknowledges completion but never resolves a 
 `DELETE …/bookmarks/:sequence` bookmark and unbookmark a message idempotently and return 204;
 bookmarking a system or missing message returns 422.
 
+`POST …/requests/:sequence/resolve` resolves an open request for the user without replying, as the
+browser's resolve action does: it accepts `{ reason? }` or no body, records a `request_resolved`
+system message, wakes the lead, and returns 204. A request that's already resolved, or a sequence
+that names no open request, changes nothing and also returns 204.
+
 ### Management
 
 Native clients manage Channels through the same operations as the browser's channel menu, member
