@@ -93,7 +93,10 @@ export const channelMutations = {
       mutationFn: (input: PostChannelMessageInput) => postChannelMessage({ data: input }),
       // A pending post follows the transcript until its echo replaces it by ID. A failure
       // removes only this copy, never the echo.
-      onMutate: ({ channelId, id, content, attachments, answersRequestSequence }, { client }) => {
+      onMutate: (
+        { channelId, id, content, attachments, answersRequestSequence, replyToSequence },
+        { client },
+      ) => {
         const { queryKey } = channelQueries.detail(channelId);
         const state = client.getQueryData<ChannelQueryData | null>(queryKey);
         if (!state) return;
@@ -103,6 +106,7 @@ export const channelMutations = {
           sender: { type: "user" },
           content,
           answersRequestSequence: answersRequestSequence ?? null,
+          ...(replyToSequence !== undefined ? { replyToSequence } : {}),
           ...(attachments
             ? {
                 attachments: attachments.map(({ mimeType, base64 }, index) => ({

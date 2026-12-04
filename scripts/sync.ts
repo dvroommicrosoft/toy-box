@@ -104,7 +104,7 @@ function plist() {
   <array><string>${process.execPath}</string><string>${join(import.meta.dir, "sync.ts")}</string></array>
   <key>WorkingDirectory</key><string>${REPOSITORY}</string>
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>${dirname(process.execPath)}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <dict><key>PATH</key><string>${dirname(process.execPath)}:${join(homedir(), ".local", "bin")}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>StartInterval</key><integer>${POLL_SECONDS}</integer>
   <key>StandardOutPath</key><string>/tmp/toy-box-deploy.log</string>
   <key>StandardErrorPath</key><string>/tmp/toy-box-deploy.log</string>

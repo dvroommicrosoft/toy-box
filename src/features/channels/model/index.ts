@@ -456,6 +456,8 @@ export type ChannelConversationMessage = ChannelMessageBase & {
   action?: string;
   /** The request this user message answers; null means it was explicitly sent without an answer. */
   answersRequestSequence?: number | null;
+  /** The message this user message replies to, quoted above it. An answer quotes its request instead. */
+  replyToSequence?: number;
   /** Suggested answers to a request, which the user can post with one click. */
   replies?: string[];
   attachments?: AttachmentReference[];
@@ -587,11 +589,17 @@ export const postChannelMessageInputSchema = z
     content: channelMessageTextSchema,
     attachments: attachmentsSchema.optional(),
     answersRequestSequence: z.number().int().positive().optional(),
+    replyToSequence: z.number().int().positive().optional(),
   })
   .strict()
   .refine(({ content, attachments }) => content.length > 0 || (attachments?.length ?? 0) > 0, {
     message: "A message or attachment is required",
-  });
+  })
+  .refine(
+    ({ answersRequestSequence, replyToSequence }) =>
+      answersRequestSequence === undefined || replyToSequence === undefined,
+    { message: "An answer already quotes its request, so it can't reply to another message." },
+  );
 
 export const resolveChannelRequestInputSchema = z
   .object({

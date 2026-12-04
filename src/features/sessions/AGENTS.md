@@ -64,7 +64,8 @@ question, working in the background, or finished with unread results, which `ses
 reports until it's opened. Its pure reducer is shared by the server store and every browser, and a
 session without an entry is idle. Live activity carries `since`, stamped from the `at` of the event
 that began the run; waiting and background keep it and a new run restarts it. Background sessions
-remain live but do not count as foreground work.
+remain live but do not count as foreground work. A session whose turn went idle while a background
+agent still works stays running, so only background shells leave it in the background.
 The runtime writes activity through `server/state/activity.ts`, which broadcasts each accepted
 transition as a `session.*` workspace event. Browsers read it through `sessionQueries.activity`
 and `useSessionActivity.ts`, and `sessionMutations.markRead` clears unread before the server confirms.

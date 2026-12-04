@@ -2,7 +2,11 @@ import { channelAgent, createStoredChannel } from "@channels/server/testFixtures
 import { describe, expect, onTestFinished, setSystemTime, test } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ChannelConversationMessage, EditChannelTasksInput } from "@channels/model";
+import type {
+  ChannelActor,
+  ChannelConversationMessage,
+  EditChannelTasksInput,
+} from "@channels/model";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
 import { createTestDatabase, migrate } from "@/server/database";
@@ -259,6 +263,30 @@ describe("channel attention", () => {
       channel: { requestSequence: question.sequence, request: question },
     });
     expect(await openSequences()).toEqual([question.sequence]);
+  });
+
+  test("a user reply references an existing conversation message without answering requests", async () => {
+    const { channels, channel, post, ask, openSequences } = await setup();
+    const question = await ask("Choose a color.");
+    const { message: note } = await post("The logo is late.");
+    const reply = (replyToSequence: number, sender: ChannelActor = { type: "user" }) =>
+      channels.appendMessage({
+        id: crypto.randomUUID(),
+        channelId: channel.id,
+        sender,
+        content: "Thanks.",
+        replyToSequence,
+      });
+
+    const { message } = await reply(note.sequence);
+    expect(message).toMatchObject({ replyToSequence: note.sequence, answersRequestSequence: null });
+    expect((await channels.listMessagesAfter(channel.id)).at(-1)).toEqual(message);
+    expect(await openSequences()).toEqual([question.sequence]);
+
+    await expect(reply(999)).rejects.toThrow("The message being replied to doesn't exist.");
+    await expect(reply(note.sequence, { type: "agent", agentId: channel.id })).rejects.toThrow(
+      "Only a user message can reply to a message.",
+    );
   });
 
   test("multiple requests stay open until each is answered by its own reply", async () => {

@@ -23,10 +23,13 @@ type ChannelPane = {
   /** The sequences of the messages the user bookmarked, oldest first. */
   bookmarks: readonly number[];
   bookmark: (sequence: number, bookmarked: boolean) => void;
-  /** Addresses the draft to an agent by mentioning it first. */
-  reply: (agent: ChannelAgent) => void;
-  /** Addresses the draft to a specific request. */
-  replyToRequest: (sequence: number) => void;
+  /** The loaded conversation message with this sequence. */
+  message: (sequence: number) => ChannelConversationMessage | undefined;
+  /** Scrolls the transcript to a message, loading older history first when needed. */
+  showMessage: (sequence: number) => void;
+  /** Quotes an agent's message in the draft: an open request is answered, any other is replied to,
+   *  mentioning its sender. */
+  reply: (message: ChannelConversationMessage) => void;
   /** Posts a suggested reply linked to its request. */
   answer: (sequence: number, content: string) => void;
   /** Resolves the request with this sequence without a reply. */

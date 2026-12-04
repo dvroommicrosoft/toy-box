@@ -197,6 +197,10 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
   the request, and `ChannelState.requests` retains every unresolved request. Resolving a request
   that's no longer open changes nothing for the user and is refused for an agent. Reading never
   resolves a request.
+- Reply on any other agent message records its sequence as the user message's `replyToSequence`
+  and mentions the sender, so it wakes them. Only user messages reply, and only to an existing
+  conversation message. The transcript and composer quote the replied-to message, or the request
+  an answer names, as its sender and two lines of its text (a request's action when it has one).
 - A completion is unread while it follows `seenThrough`, and reading it acknowledges it. A user
   message reads the Channel through itself, so a reply from the sidebar or a notification never
   leaves it unread.

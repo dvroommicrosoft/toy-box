@@ -427,6 +427,7 @@ export class ChannelDatabase {
     request: flagged,
     replies,
     answersRequestSequence,
+    replyToSequence,
     ...message
   }: Omit<
     ChannelConversationMessage,
@@ -443,6 +444,9 @@ export class ChannelDatabase {
     }
     if (answersRequestSequence !== undefined && message.sender.type !== "user") {
       throw new RefusalError("Only a user message can answer a request.");
+    }
+    if (replyToSequence !== undefined && message.sender.type !== "user") {
+      throw new RefusalError("Only a user message can reply to a message.");
     }
     return inStateTransaction(this.db, async (db) => {
       const channel = await requireChannel(db, channelId);
@@ -465,12 +469,20 @@ export class ChannelDatabase {
       ) {
         throw new RefusalError("The request is no longer open.");
       }
+      if (replyToSequence !== undefined) {
+        const [replied] = await db`
+          SELECT 1 FROM channel_messages
+          WHERE channel_id = ${channelId} AND sequence = ${replyToSequence} AND sender_type != 'system'
+        `;
+        if (!replied) throw new RefusalError("The message being replied to doesn't exist.");
+      }
       const change = await appendMessage(db, channelId, (position) => ({
         ...message,
         ...position,
         ...(message.sender.type === "user"
           ? { answersRequestSequence: answersRequestSequence ?? null }
           : {}),
+        ...(replyToSequence !== undefined ? { replyToSequence } : {}),
         ...(request ? { request: true as const } : {}),
         ...(replies ? { replies } : {}),
         ...(attachments?.length ? { attachments } : {}),
@@ -969,6 +981,7 @@ async function appendMessage(
   > & {
     attachments?: string[];
     answersRequestSequence?: number | null;
+    replyToSequence?: number;
   },
 ) {
   const now = new Date().toISOString();
@@ -998,6 +1011,7 @@ async function appendMessage(
     attachments: message.attachments?.length ? JSON.stringify(message.attachments) : null,
     request: message.request ? 1 : 0,
     answering_request_sequence: message.answersRequestSequence ?? null,
+    reply_to_sequence: message.replyToSequence ?? null,
     answer_reference_recorded: message.sender.type === "user" ? 1 : 0,
     replies: message.replies ? JSON.stringify(message.replies) : null,
     action: message.action ?? null,
@@ -1192,6 +1206,7 @@ type ChannelMessageRow = {
   replies: string | null;
   answering_request_sequence: number | null;
   answer_reference_recorded: number;
+  reply_to_sequence: number | null;
   action: string | null;
   timestamp: string;
 };
@@ -1345,6 +1360,7 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
     ...(row.answer_reference_recorded
       ? { answersRequestSequence: row.answering_request_sequence }
       : {}),
+    ...(row.reply_to_sequence !== null ? { replyToSequence: row.reply_to_sequence } : {}),
     ...(replies ? { replies } : {}),
     ...(attachments?.length ? { attachments } : {}),
     ...(reactions.length ? { reactions } : {}),
