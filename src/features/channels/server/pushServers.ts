@@ -96,8 +96,13 @@ type Connection = {
 type ChannelConnections = {
   /** The directory these connections were read from; another directory replaces them. */
   directory: string;
-  ready: Promise<Connection[]>;
-  /** Set once a server failed to start, so the next call reconnects them all. */
+  /** Settles once every server's first start has. */
+  ready: Promise<void>;
+  /** The connected servers by name. A server that exits leaves until its respawn connects. */
+  live: Map<string, Connection>;
+  /** Respawns waiting out their backoff, cancelled when these connections close. */
+  respawns: Set<ReturnType<typeof setTimeout>>;
+  /** Set once a server failed its first start, so the next call reconnects them all. */
   incomplete?: boolean;
 };
 
@@ -106,8 +111,10 @@ const connections = sharedMap<ChannelConnections>("channel-push-servers");
 
 /**
  * Connects the push servers the Channel's directory names, once per directory, and resolves with
- * the live ones. A server that fails to start or disconnects is logged and retried by the next
- * call, which every lead execution makes.
+ * the live ones. A server that fails its first start is logged and retried by the next call, which
+ * every lead execution makes. A connected server whose process exits, as one does to redeploy, is
+ * respawned on its own with capped exponential backoff for as long as these connections are the
+ * Channel's.
  */
 export function ensureChannelPushServers(
   channel: { id: string; directory?: string },
@@ -115,7 +122,7 @@ export function ensureChannelPushServers(
 ): Promise<Connection[]> {
   const current = connections.get(channel.id);
   if (current && current.directory === channel.directory && !current.incomplete)
-    return current.ready;
+    return liveConnections(current);
   if (current) void closeConnections(current);
   if (!channel.directory) {
     connections.delete(channel.id);
@@ -123,13 +130,18 @@ export function ensureChannelPushServers(
   }
   const entry: ChannelConnections = {
     directory: channel.directory,
-    ready: connectAll(channel.id, channel.directory, onEvent).then(({ live, complete }) => {
-      if (!complete) entry.incomplete = true;
-      return live;
-    }),
+    ready: Promise.resolve(),
+    live: new Map(),
+    respawns: new Set(),
   };
   connections.set(channel.id, entry);
-  return entry.ready;
+  entry.ready = connectAll(channel.id, entry, onEvent);
+  return liveConnections(entry);
+}
+
+async function liveConnections(entry: ChannelConnections): Promise<Connection[]> {
+  await entry.ready;
+  return [...entry.live.values()];
 }
 
 /** The lead's view of its Channel's live push servers: their tools and how to use them. */
@@ -161,9 +173,10 @@ export async function closeAllChannelPushServers(): Promise<void> {
 
 async function connectAll(
   channelId: string,
-  directory: string,
+  entry: ChannelConnections,
   onEvent: (channelId: string, event: PushServerEvent) => void,
-): Promise<{ live: Connection[]; complete: boolean }> {
+): Promise<void> {
+  const { directory } = entry;
   let definitions: PushServerDefinition[];
   try {
     definitions = readPushServerDefinitions(directory);
@@ -173,29 +186,75 @@ async function connectAll(
       source: `Channel ${channelId} push servers`,
       message: `Unreadable ${PUSH_SERVER_CONFIG_PATH} in ${directory}: ${errorText(error)}`,
     });
-    return { live: [], complete: false };
+    entry.incomplete = true;
+    return;
   }
   resolveProblems(`channel-push:${channelId}:config`);
-  const settled = await Promise.allSettled(
-    definitions.map((definition) => connect(channelId, definition, onEvent)),
+  const started = await Promise.all(
+    definitions.map((definition) => startServer(channelId, entry, definition, onEvent)),
   );
-  const live = settled.flatMap((result, index) => {
-    const problemId = `channel-push:${channelId}:${definitions[index]!.name}`;
-    if (result.status === "fulfilled") {
-      resolveProblems(problemId);
-      return [result.value];
-    }
-    reportProblem(problemId, {
-      source: `Push server ${definitions[index]!.name} (channel ${channelId})`,
-      message: errorText(result.reason),
+  if (!started.every(Boolean)) entry.incomplete = true;
+}
+
+/** Starts one server into the Channel's connections while they are current, and says whether it
+ *  went live. A failed start is reported; a server that exits once live is respawned. */
+async function startServer(
+  channelId: string,
+  entry: ChannelConnections,
+  definition: PushServerDefinition,
+  onEvent: (channelId: string, event: PushServerEvent) => void,
+): Promise<boolean> {
+  const problemId = `channel-push:${channelId}:${definition.name}`;
+  const isCurrent = () => connections.get(channelId) === entry;
+  let connection: Connection;
+  try {
+    connection = await connect(channelId, definition, onEvent, (client) => {
+      if (!isCurrent() || entry.live.get(definition.name)?.client !== client) return;
+      entry.live.delete(definition.name);
+      console.warn(`Channel ${channelId}: push server ${definition.name} exited; respawning it.`);
+      respawn(channelId, entry, definition, onEvent);
     });
-    console.error(
-      `Channel ${channelId}: push server ${definitions[index]!.name} failed to start:`,
-      result.reason,
-    );
-    return [];
-  });
-  return { live, complete: live.length === definitions.length };
+  } catch (error) {
+    if (!isCurrent()) return false;
+    reportProblem(problemId, {
+      source: `Push server ${definition.name} (channel ${channelId})`,
+      message: errorText(error),
+    });
+    console.error(`Channel ${channelId}: push server ${definition.name} failed to start:`, error);
+    return false;
+  }
+  if (!isCurrent()) {
+    await connection.client.close().catch(() => {});
+    return false;
+  }
+  entry.live.set(definition.name, connection);
+  resolveProblems(problemId);
+  return true;
+}
+
+const RESPAWN_FIRST_DELAY_MS = 500;
+const RESPAWN_MAX_DELAY_MS = 30_000;
+
+/** How long a respawn waits after `attempt` earlier respawns of the same exit failed. */
+export function respawnDelay(attempt: number): number {
+  return Math.min(RESPAWN_FIRST_DELAY_MS * 2 ** attempt, RESPAWN_MAX_DELAY_MS);
+}
+
+function respawn(
+  channelId: string,
+  entry: ChannelConnections,
+  definition: PushServerDefinition,
+  onEvent: (channelId: string, event: PushServerEvent) => void,
+  attempt = 0,
+): void {
+  const timer = setTimeout(async () => {
+    entry.respawns.delete(timer);
+    if (connections.get(channelId) !== entry) return;
+    const live = await startServer(channelId, entry, definition, onEvent);
+    if (!live && connections.get(channelId) === entry)
+      respawn(channelId, entry, definition, onEvent, attempt + 1);
+  }, respawnDelay(attempt));
+  entry.respawns.add(timer);
 }
 
 function errorText(error: unknown): string {
@@ -208,6 +267,7 @@ async function connect(
   channelId: string,
   definition: PushServerDefinition,
   onEvent: (channelId: string, event: PushServerEvent) => void,
+  onClose: (client: Client) => void,
 ): Promise<Connection> {
   const transport = new StdioClientTransport({
     command: definition.command,
@@ -229,16 +289,7 @@ async function connect(
       meta: pushEventMeta(params.meta),
     }),
   );
-  client.onclose = () => {
-    const current = connections.get(channelId);
-    // Forget this Channel's connections so the lead's next execution reconnects them.
-    if (current) {
-      void current.ready.then((live) => {
-        if (connections.get(channelId) === current && live.some((c) => c.client === client))
-          connections.delete(channelId);
-      });
-    }
-  };
+  client.onclose = () => onClose(client);
   try {
     await client.connect(transport);
   } catch (error) {
@@ -276,8 +327,10 @@ async function connect(
   };
 }
 
-async function closeConnections({ ready }: ChannelConnections): Promise<void> {
-  const live = await ready;
+async function closeConnections(entry: ChannelConnections): Promise<void> {
+  for (const timer of entry.respawns) clearTimeout(timer);
+  entry.respawns.clear();
+  const live = await liveConnections(entry);
   await Promise.all(live.map(({ client }) => client.close().catch(() => {})));
 }
 

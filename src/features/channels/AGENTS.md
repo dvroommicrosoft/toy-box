@@ -273,6 +273,11 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
 - `server/pushServers.ts` keeps one stdio connection per server for each Channel with a directory,
   from startup and from creating or editing the Channel, until the directory changes or the Channel
   is deleted. It runs in the Channel's directory, which also resolves relative `cwd` and `./` args.
+- A connected server whose process exits, as one does to redeploy on new code, is respawned alone
+  without waiting for a lead turn: first after half a second, then with doubling waits capped at 30
+  seconds while it keeps failing. Respawns stop once those connections are no longer the Channel's,
+  because its servers closed, it was deleted, or its directory changed. The lead's next execution
+  sees the respawned server's fresh tools and instructions.
 - A server that fails to start, or an unreadable config, is reported as a workspace problem
   (`channel-push:<channelId>:<server|config>`) with the server's stderr tail; connecting it, or
   closing the Channel's servers, resolves it.

@@ -1,5 +1,5 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,8 +10,10 @@ import {
   pushEventMeta,
   pushServerToolName,
   readPushServerDefinitions,
+  respawnDelay,
   type PushServerEvent,
 } from "./pushServers";
+import type { Tool } from "@sessions/server/tools/definition";
 import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 
 afterEach(async () => {
@@ -175,5 +177,148 @@ test("an unreadable config becomes a workspace problem", async () => {
     expect(getProblems().map(({ id }) => id)).toContain("channel-push:channel-5:config");
   } finally {
     logged.mockRestore();
+  }
+});
+
+// Counts its starts in the file named by its first argument. Its second start adds a tool, and
+// later starts fail while the file says so. `exit` ends it as a redeploy does.
+const RESPAWNING_SERVER = `
+import { readFileSync, writeFileSync } from "node:fs";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+const starts = process.argv[2];
+const [count, failing] = readFileSync(starts, "utf8").split(" ");
+const start = Number(count) + 1;
+writeFileSync(starts, start + " " + (failing ?? ""));
+if (start > 1 && failing === "failing") { console.error("still failing"); process.exit(40); }
+const server = new McpServer(
+  { name: "phoenix", version: String(start) },
+  { capabilities: { experimental: { "claude/channel": {} } }, instructions: "Start " + start + "." },
+);
+server.registerTool("exit", { description: "Exit" }, async () => {
+  setTimeout(() => process.exit(0), 10);
+  return { content: [{ type: "text", text: "bye" }] };
+});
+if (start > 1) server.registerTool("added", { description: "Added" }, async () => ({ content: [] }));
+server.registerTool("push", { description: "Push" }, async () => {
+  setTimeout(() => server.server.notification({
+    method: "notifications/claude/channel",
+    params: { content: "from start " + start },
+  }), 10);
+  return { content: [{ type: "text", text: "pushed" }] };
+});
+await server.connect(new StdioServerTransport());
+`;
+
+const RESPAWNING_SCRIPT = join(import.meta.dir, ".fake-respawning-push-server.ts");
+afterAll(() => rm(RESPAWNING_SCRIPT, { force: true }));
+
+async function respawningChannel(failing = false) {
+  await writeFile(RESPAWNING_SCRIPT, RESPAWNING_SERVER);
+  const directory = await channelDirectory({ servers: { phoenix: { command: process.execPath } } });
+  const starts = join(directory, "starts");
+  await writeFile(starts, failing ? "0 failing" : "0");
+  await writeFile(
+    join(directory, PUSH_SERVER_CONFIG_PATH),
+    JSON.stringify({
+      servers: { phoenix: { command: process.execPath, args: [RESPAWNING_SCRIPT, starts] } },
+    }),
+  );
+  return {
+    directory,
+    startCount: async () => Number((await readFile(starts, "utf8")).split(" ")[0]),
+  };
+}
+
+function callTool(tools: Tool[], name: string) {
+  return tools
+    .find((tool) => tool.name === name)!
+    .handler({}, { sessionId: "lead", directory: "" });
+}
+
+async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  const deadline = Date.now() + 4000;
+  for (;;) {
+    const value = await read();
+    if (done(value) || Date.now() > deadline) return value;
+    await Bun.sleep(50);
+  }
+}
+
+test("respawns back off exponentially up to a cap", () => {
+  expect([0, 1, 2, 3].map(respawnDelay)).toEqual([500, 1000, 2000, 4000]);
+  expect(respawnDelay(20)).toBe(30_000);
+});
+
+test("a server whose process exits is respawned without a lead turn, with its new tools", async () => {
+  const fake = await respawningChannel();
+  const events: PushServerEvent[] = [];
+  const channel = { id: "channel-6", directory: fake.directory };
+  const configuration = () =>
+    channelPushServerAgentConfiguration(channel, (_, event) => events.push(event));
+  const first = await configuration();
+  expect(first.tools.map(({ name }) => name)).toEqual(["phoenix_exit", "phoenix_push"]);
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await callTool(first.tools, "phoenix_exit");
+    expect(await eventually(fake.startCount, (count) => count === 2)).toBe(2);
+  } finally {
+    warned.mockRestore();
+  }
+  const second = await eventually(configuration, ({ tools }) => tools.length === 3);
+  expect(second.tools.map(({ name }) => name)).toEqual([
+    "phoenix_exit",
+    "phoenix_added",
+    "phoenix_push",
+  ]);
+  expect(second.instructions).toContain("Start 2.");
+  await callTool(second.tools, "phoenix_push");
+  await eventually(
+    async () => events,
+    (received) => received.length > 0,
+  );
+  expect(events).toEqual([{ source: "phoenix", content: "from start 2", meta: {} }]);
+});
+
+test("a respawn that keeps failing backs off and is reported", async () => {
+  const fake = await respawningChannel(true);
+  const channel = { id: "channel-7", directory: fake.directory };
+  const { tools } = await channelPushServerAgentConfiguration(channel, () => {});
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await callTool(tools, "phoenix_exit");
+    // Respawns at 0.5 s and 1.5 s fail; the next waits until 3.5 s.
+    await Bun.sleep(2200);
+    expect(await fake.startCount()).toBe(3);
+    expect(getProblems().map(({ id }) => id)).toContain("channel-push:channel-7:phoenix");
+  } finally {
+    warned.mockRestore();
+    logged.mockRestore();
+  }
+});
+
+test("no respawn once the channel's servers close or its directory changes", async () => {
+  const closed = await respawningChannel();
+  const moved = await respawningChannel();
+  const closing = { id: "channel-8", directory: closed.directory };
+  const moving = { id: "channel-9", directory: moved.directory };
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const [closingTools, movingTools] = await Promise.all([
+      channelPushServerAgentConfiguration(closing, () => {}),
+      channelPushServerAgentConfiguration(moving, () => {}),
+    ]);
+    await Promise.all([
+      callTool(closingTools.tools, "phoenix_exit"),
+      callTool(movingTools.tools, "phoenix_exit"),
+    ]);
+    await Bun.sleep(100);
+    await closeChannelPushServers(closing.id);
+    await channelPushServerAgentConfiguration({ id: moving.id }, () => {});
+    await Bun.sleep(1000);
+    expect([await closed.startCount(), await moved.startCount()]).toEqual([1, 1]);
+  } finally {
+    warned.mockRestore();
   }
 });
