@@ -80,6 +80,7 @@ async function drain(): Promise<boolean> {
 const log = openSync(LOG, "w");
 spawn(process.execPath, ["--bun", "vite", "dev", "--port", String(PORT)], {
   cwd: root,
-  env: serverEnv(),
+  // Also serve on this machine's Tailscale addresses (see src/server/tailnetListener.ts).
+  env: { ...serverEnv(), TOY_BOX_TAILNET: "1" },
   stdio: ["ignore", log, log],
 }).unref();
