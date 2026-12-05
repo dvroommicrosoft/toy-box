@@ -9,7 +9,6 @@ import tailwindcss from "@tailwindcss/vite";
 import { removeUncompressedAssets } from "./src/cli/build/publicAssets.ts";
 import { allowedHosts } from "./src/server/middleware/origin.ts";
 import { socketDevelopment } from "./src/server/socketDevelopment.ts";
-import { tailnetListener } from "./src/server/tailnetListener.ts";
 
 export default defineConfig(({ mode }) => {
   const isProduction = mode === "production";
@@ -45,7 +44,6 @@ export default defineConfig(({ mode }) => {
     plugins: [
       tailwindcss(),
       socketDevelopment(),
-      tailnetListener(),
       {
         name: "toy-box:dev-compression",
         apply: "serve",

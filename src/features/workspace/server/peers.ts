@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import { z } from "zod";
 
 // A peer is one of the owner's other Macs online on this tailnet, signed in as the same Tailscale
@@ -28,9 +27,8 @@ export function listPeers(): Promise<string[]> {
 }
 
 async function readPeers() {
-  const status = (cli: string) => tailscale(cli, "status", "--json").json();
   const { Self, Peer } = statusSchema.parse(
-    await status("tailscale").catch(() => status(tailscaleApp)),
+    await readStatus("tailscale").catch(() => readStatus(tailscaleApp)),
   );
   return Object.values(Peer ?? {})
     .filter((peer) => peer.Online && peer.OS === "macOS" && peer.UserID === Self.UserID)
@@ -38,20 +36,8 @@ async function readPeers() {
     .sort();
 }
 
-/** This machine's own addresses on its tailnet, or none when Tailscale can't say. */
-export async function listTailnetAddresses(): Promise<string[]> {
-  const ips = (cli: string) => tailscale(cli, "ip").text();
-  const output = await ips("tailscale")
-    .catch(() => ips(tailscaleApp))
-    .catch(() => "");
-  return output
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => isIP(line) !== 0);
-}
-
-function tailscale(cli: string, ...args: string[]) {
-  return Bun.$`TAILSCALE_BE_CLI=1 ${cli} ${args}`.quiet();
+function readStatus(cli: string) {
+  return Bun.$`TAILSCALE_BE_CLI=1 ${cli} status --json`.quiet().json();
 }
 
 /** The peers that answer as Toy Box servers, each with the name it gives itself, the release it runs
