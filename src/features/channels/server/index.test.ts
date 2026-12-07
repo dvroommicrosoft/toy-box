@@ -32,6 +32,7 @@ const runtime = {
   deliverSessionMessage: mock<typeof realRuntime.deliverSessionMessage>(),
   deleteSession: mock<typeof realRuntime.deleteSession>(),
   getSessionSnapshot: mock<typeof realRuntime.getSessionSnapshot>(),
+  restartSession: mock<typeof realRuntime.restartSession>(),
 };
 mock.module("@sessions/server/runtime", () => ({ ...realRuntime, ...runtime }));
 afterAll(() => {
@@ -60,6 +61,7 @@ const {
   postChannelMessage,
   readChannel,
   readChannelUnread,
+  reloadChannelAgents,
   removeChannelMember,
   requireChannelAgent,
   resolveChannelRequestForUser,
@@ -88,6 +90,7 @@ beforeEach(() => {
   };
   runtime.createSession.mockReset().mockResolvedValue(started);
   runtime.deliverSessionMessage.mockReset().mockResolvedValue(started);
+  runtime.restartSession.mockReset().mockResolvedValue(started);
   runtime.deleteSession.mockReset().mockResolvedValue();
   runtime.getSessionSnapshot.mockReset().mockResolvedValue(createInitialSessionState());
 });
@@ -223,6 +226,64 @@ test("creating a Channel starts its lead without creating a directory", async ()
     content: "This channel was just created. Begin working toward its purpose.",
   });
   expect(options).toMatchObject({ name: "Lead · Bitmap studio" });
+});
+
+test("reloading agents restarts the lead and every member and keeps the channel intact", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Reload", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+  await channels.createMember(channelAgent(channel.id, "reviewer", "Reviewer"));
+  await postChannelMessage({ id: "hi", channelId: channel.id, content: "Hello" }, { type: "user" });
+  const before = await channels.getChannel(channel.id);
+  const rosterBefore = await channels.listAgents(channel.id);
+  const reloads: unknown[] = [];
+  onTestFinished(
+    subscribeChannelEvents(channel.id, (event) => {
+      if (event.type === "message" && event.message.sender.type === "system")
+        reloads.push(event.message.content);
+    }),
+  );
+
+  expect(await reloadChannelAgents(channel.id, { type: "user" })).toBe(true);
+
+  const restarted = runtime.restartSession.mock.calls.map(([id]) => id).sort();
+  expect(restarted).toEqual([channel.id, "builder", "reviewer"].sort());
+  for (const [, message] of runtime.restartSession.mock.calls) {
+    expect(message).toMatchObject({ content: expect.stringContaining("reloaded") });
+  }
+  expect(runtime.deleteSession).not.toHaveBeenCalled();
+  expect(runtime.createSession).not.toHaveBeenCalled();
+  const after = await channels.getChannel(channel.id);
+  expect(await channels.listAgents(channel.id)).toEqual(rosterBefore);
+  expect(after?.latestSequence).toBe((before?.latestSequence ?? 0) + 1);
+  expect(after).toMatchObject({ name: before?.name, purpose: before?.purpose });
+  expect(reloads).toEqual([{ type: "agents_reloaded", actor: { type: "user" } }]);
+});
+
+test("reloading a missing channel changes nothing", async () => {
+  await openChannels();
+  expect(await reloadChannelAgents("missing", { type: "user" })).toBe(false);
+  expect(runtime.restartSession).not.toHaveBeenCalled();
+});
+
+test("an agent that fails to restart shows a failed turn while the others reload", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Reload", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+  runtime.restartSession.mockImplementation(async (id) => {
+    if (id === "builder") throw new Error("Provider unavailable");
+    return { disposition: "started", waitForCompletion: async () => ({ status: "completed" }) };
+  });
+
+  await expect(reloadChannelAgents(channel.id, { type: "user" })).rejects.toThrow(
+    "Agents reloaded; some failed to restart.",
+  );
+
+  expect(runtime.restartSession).toHaveBeenCalledTimes(2);
+  const agents = await channels.listAgents(channel.id);
+  expect(agents.find(({ id }) => id === "builder")?.status?.state).toBe("error");
 });
 
 test.each([false, true])(

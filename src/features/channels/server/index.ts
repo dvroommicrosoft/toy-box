@@ -29,7 +29,12 @@ import {
   isChannelSystemMessage,
 } from "@channels/model";
 import { workspaceFileFromAbsolutePath } from "@files/server/paths";
-import { createSession, deliverSessionMessage, waitForSessions } from "@sessions/server/runtime";
+import {
+  createSession,
+  deliverSessionMessage,
+  restartSession,
+  waitForSessions,
+} from "@sessions/server/runtime";
 import type { SessionCompletion, SessionMessage, SessionSystemMessage } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
 import { getStateDatabase } from "@/server/database";
@@ -55,6 +60,9 @@ const CHANNEL_MESSAGE_LIMIT = 100;
 const LEAD_FIRST_MESSAGE = "This channel was just created. Begin working toward its purpose.";
 const MEMBER_FIRST_MESSAGE =
   "You have joined this channel. Read its context and complete any missing profile details. If you have been assigned work, begin it. Otherwise finish your turn quietly, without a readiness message or waiting status.";
+
+const RELOAD_MESSAGE =
+  'Your session was reloaded: it is new, and its configuration, tools, and skills were read again. Read this channel with detail "full", since your read position was kept, then resume from its history and your own unfinished tasks. If nothing is waiting for you, finish your turn quietly, without a readiness message or waiting status.';
 
 export async function listChannels(): Promise<ChannelList> {
   return new ChannelDatabase(await getStateDatabase()).listChannels();
@@ -108,6 +116,49 @@ export async function updateChannelMember(
   const change = await database.updateMember(agentId, update);
   publishChannelChange(change);
   return change.member;
+}
+
+/** Ends every agent's provider session, the lead's and each member's, and starts a fresh one so
+ *  changed configuration applies. The Channel, its roster, and its history stay. Returns false for
+ *  a missing Channel. A running turn is stopped first, as removing a member stops it, and the
+ *  Channel's push servers reconnect from their current configuration. */
+export async function reloadChannelAgents(channelId: string, actor: ChannelActor): Promise<boolean> {
+  const database = new ChannelDatabase(await getStateDatabase());
+  const channel = await database.getChannel(channelId);
+  if (!channel) return false;
+  publishChannelChange(await database.recordAgentsReloaded(channelId, actor));
+  await closeChannelPushServers(channelId);
+  void connectChannelPushServers(channel);
+  const agentIds = [
+    ...new Set([channelId, ...(await database.listAgents(channelId)).map(({ id }) => id)]),
+  ];
+  const results = await Promise.allSettled(
+    agentIds.map(async (agentId) => {
+      const worker = await getWorker(agentId);
+      if (!worker) return;
+      try {
+        await restartSession(
+          agentId,
+          { content: RELOAD_MESSAGE },
+          { ...(worker.name === undefined ? {} : { name: worker.name }) },
+        );
+      } catch (error) {
+        await recordWakeFailure(
+          database,
+          agentId,
+          error instanceof Error ? error.message : String(error),
+        );
+        throw error;
+      }
+    }),
+  );
+  const errors = results.flatMap((result, index) =>
+    result.status === "rejected"
+      ? [new Error(`Unable to reload agent ${agentIds[index]}`, { cause: result.reason })]
+      : [],
+  );
+  if (errors.length) throw new AggregateError(errors, "Agents reloaded; some failed to restart.");
+  return true;
 }
 
 /** The intrinsic lead is never a member. */

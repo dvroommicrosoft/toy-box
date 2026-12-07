@@ -431,6 +431,7 @@ export const channelSystemMessageContentSchema = z.discriminatedUnion("type", [
       reason: z.string().max(280).nullable(),
     })
     .strict(),
+  z.object({ type: z.literal("agents_reloaded"), actor: channelActorSchema }).strict(),
   z
     .object({
       type: z.literal("agent_turn_failed"),

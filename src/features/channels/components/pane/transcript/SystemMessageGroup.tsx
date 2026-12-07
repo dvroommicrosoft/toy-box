@@ -8,6 +8,7 @@ import {
   ImageIcon,
   MonitorPlay,
   Pencil,
+  RefreshCw,
   UserMinus,
   UserPlus,
   CircleAlert,
@@ -132,6 +133,12 @@ const SYSTEM_MESSAGES: {
           )}
         </>
       ),
+    }),
+  },
+  agents_reloaded: {
+    icon: <RefreshCw className="size-3.5 shrink-0" />,
+    present: ([{ actor }], { agent }) => ({
+      content: <>{actorName(actor, agent)} reloaded agents</>,
     }),
   },
   agent_turn_failed: {

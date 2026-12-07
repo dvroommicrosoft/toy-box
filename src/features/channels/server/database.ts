@@ -358,6 +358,15 @@ export class ChannelDatabase {
     });
   }
 
+  /** Records that every agent started a fresh session. */
+  async recordAgentsReloaded(channelId: string, actor: ChannelActor) {
+    return inStateTransaction(this.db, async (db) => {
+      const channel = await requireChannel(db, channelId);
+      const change = await appendSystemMessage(db, channelId, { type: "agents_reloaded", actor });
+      return recordChannelChange(db, channel, [change]);
+    });
+  }
+
   async deleteMember(agentId: string, actor: ChannelActor) {
     return inStateTransaction(this.db, async (db) => {
       const workers = new WorkerDatabase(db);
