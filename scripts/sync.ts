@@ -25,6 +25,7 @@ if (process.argv[2] === "install") {
   install();
 } else {
   await sync();
+  await ensureServing();
   reinstallIfStale();
 }
 
@@ -58,6 +59,24 @@ async function sync() {
   // A failed commit waits for the next one to land instead of rerunning on every poll.
   if (target === basename(servedRoot()) || failedToDeploy(target)) return;
   await $`${process.execPath} ${join(import.meta.dir, "deploy.ts")} ${target} --skip-failed`
+    .cwd(REPOSITORY)
+    .env(env)
+    .nothrow();
+}
+
+/**
+ * Starts 3100 when nothing serves it, as after a reboot, or after the app whose shell last restarted
+ * it quit and took the server with it. A deploy, restart or server already starting is left alone.
+ */
+async function ensureServing() {
+  const listening = (await $`lsof -t -nP -iTCP:3100 -sTCP:LISTEN`.quiet().nothrow()).text().trim();
+  if (listening) return;
+  const starting = await $`pgrep -f ${"scripts/(deploy|restart)\\.ts|vite dev --port 3100"}`
+    .quiet()
+    .nothrow();
+  if (starting.exitCode === 0) return;
+  log("Nothing serves 3100; starting it.");
+  await $`${process.execPath} ${join(import.meta.dir, "restart.ts")} 3100`
     .cwd(REPOSITORY)
     .env(env)
     .nothrow();
@@ -105,6 +124,7 @@ function plist() {
   <key>WorkingDirectory</key><string>${REPOSITORY}</string>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>${dirname(process.execPath)}:${join(homedir(), ".local", "bin")}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>AbandonProcessGroup</key><true/>
   <key>StartInterval</key><integer>${POLL_SECONDS}</integer>
   <key>StandardOutPath</key><string>/tmp/toy-box-deploy.log</string>
   <key>StandardErrorPath</key><string>/tmp/toy-box-deploy.log</string>
