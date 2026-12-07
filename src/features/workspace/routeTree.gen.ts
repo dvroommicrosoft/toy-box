@@ -28,6 +28,7 @@ import { Route as ApiV1ChannelsChannelIdDotleadMessagesRouteImport } from './../
 import { Route as ApiV1ChannelsChannelIdDotmembersRouteImport } from './../channels/routes/v1/channels/$channelId.members'
 import { Route as ApiV1ChannelsChannelIdDotmessagesRouteImport } from './../channels/routes/v1/channels/$channelId.messages'
 import { Route as ApiV1ChannelsChannelIdDotreadRouteImport } from './../channels/routes/v1/channels/$channelId.read'
+import { Route as ApiV1ChannelsChannelIdDotreloadRouteImport } from './../channels/routes/v1/channels/$channelId.reload'
 import { Route as ApiV1ScreensScreenIdDotthumbnailRouteImport } from './../screens/routes/v1/screens/$screenId.thumbnail'
 import { Route as ApiV1ChannelsChannelIdDotartifactsDotartifactIdRouteImport } from './../channels/routes/v1/channels/$channelId.artifacts.$artifactId'
 import { Route as ApiV1ChannelsChannelIdDotbookmarksDotsequenceRouteImport } from './../channels/routes/v1/channels/$channelId.bookmarks.$sequence'
@@ -138,6 +139,12 @@ const ApiV1ChannelsChannelIdDotreadRoute =
     path: '/read',
     getParentRoute: () => ApiV1ChannelsChannelIdRoute,
   } as any)
+const ApiV1ChannelsChannelIdDotreloadRoute =
+  ApiV1ChannelsChannelIdDotreloadRouteImport.update({
+    id: '/reload',
+    path: '/reload',
+    getParentRoute: () => ApiV1ChannelsChannelIdRoute,
+  } as any)
 const ApiV1ScreensScreenIdDotthumbnailRoute =
   ApiV1ScreensScreenIdDotthumbnailRouteImport.update({
     id: '/api/v1/screens/$screenId/thumbnail',
@@ -219,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/channels/$channelId/members': typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   '/api/v1/channels/$channelId/messages': typeof ApiV1ChannelsChannelIdDotmessagesRoute
   '/api/v1/channels/$channelId/read': typeof ApiV1ChannelsChannelIdDotreadRoute
+  '/api/v1/channels/$channelId/reload': typeof ApiV1ChannelsChannelIdDotreloadRoute
   '/api/v1/screens/$screenId/thumbnail': typeof ApiV1ScreensScreenIdDotthumbnailRoute
   '/api/v1/channels/$channelId/artifacts/$artifactId': typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   '/api/v1/channels/$channelId/bookmarks/$sequence': typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
@@ -250,6 +258,7 @@ export interface FileRoutesByTo {
   '/api/v1/channels/$channelId/members': typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   '/api/v1/channels/$channelId/messages': typeof ApiV1ChannelsChannelIdDotmessagesRoute
   '/api/v1/channels/$channelId/read': typeof ApiV1ChannelsChannelIdDotreadRoute
+  '/api/v1/channels/$channelId/reload': typeof ApiV1ChannelsChannelIdDotreloadRoute
   '/api/v1/screens/$screenId/thumbnail': typeof ApiV1ScreensScreenIdDotthumbnailRoute
   '/api/v1/channels/$channelId/artifacts/$artifactId': typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   '/api/v1/channels/$channelId/bookmarks/$sequence': typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
@@ -282,6 +291,7 @@ export interface FileRoutesById {
   '/api/v1/channels/$channelId/members': typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   '/api/v1/channels/$channelId/messages': typeof ApiV1ChannelsChannelIdDotmessagesRoute
   '/api/v1/channels/$channelId/read': typeof ApiV1ChannelsChannelIdDotreadRoute
+  '/api/v1/channels/$channelId/reload': typeof ApiV1ChannelsChannelIdDotreloadRoute
   '/api/v1/screens/$screenId/thumbnail': typeof ApiV1ScreensScreenIdDotthumbnailRoute
   '/api/v1/channels/$channelId/artifacts/$artifactId': typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   '/api/v1/channels/$channelId/bookmarks/$sequence': typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
@@ -315,6 +325,7 @@ export interface FileRouteTypes {
     | '/api/v1/channels/$channelId/members'
     | '/api/v1/channels/$channelId/messages'
     | '/api/v1/channels/$channelId/read'
+    | '/api/v1/channels/$channelId/reload'
     | '/api/v1/screens/$screenId/thumbnail'
     | '/api/v1/channels/$channelId/artifacts/$artifactId'
     | '/api/v1/channels/$channelId/bookmarks/$sequence'
@@ -346,6 +357,7 @@ export interface FileRouteTypes {
     | '/api/v1/channels/$channelId/members'
     | '/api/v1/channels/$channelId/messages'
     | '/api/v1/channels/$channelId/read'
+    | '/api/v1/channels/$channelId/reload'
     | '/api/v1/screens/$screenId/thumbnail'
     | '/api/v1/channels/$channelId/artifacts/$artifactId'
     | '/api/v1/channels/$channelId/bookmarks/$sequence'
@@ -377,6 +389,7 @@ export interface FileRouteTypes {
     | '/api/v1/channels/$channelId/members'
     | '/api/v1/channels/$channelId/messages'
     | '/api/v1/channels/$channelId/read'
+    | '/api/v1/channels/$channelId/reload'
     | '/api/v1/screens/$screenId/thumbnail'
     | '/api/v1/channels/$channelId/artifacts/$artifactId'
     | '/api/v1/channels/$channelId/bookmarks/$sequence'
@@ -543,6 +556,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1ChannelsChannelIdDotreadRouteImport
       parentRoute: typeof ApiV1ChannelsChannelIdRoute
     }
+    '/api/v1/channels/$channelId/reload': {
+      id: '/api/v1/channels/$channelId/reload'
+      path: '/reload'
+      fullPath: '/api/v1/channels/$channelId/reload'
+      preLoaderRoute: typeof ApiV1ChannelsChannelIdDotreloadRouteImport
+      parentRoute: typeof ApiV1ChannelsChannelIdRoute
+    }
     '/api/v1/screens/$screenId/thumbnail': {
       id: '/api/v1/screens/$screenId/thumbnail'
       path: '/api/v1/screens/$screenId/thumbnail'
@@ -666,6 +686,7 @@ interface ApiV1ChannelsChannelIdRouteChildren {
   ApiV1ChannelsChannelIdDotmembersRoute: typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   ApiV1ChannelsChannelIdDotmessagesRoute: typeof ApiV1ChannelsChannelIdDotmessagesRoute
   ApiV1ChannelsChannelIdDotreadRoute: typeof ApiV1ChannelsChannelIdDotreadRoute
+  ApiV1ChannelsChannelIdDotreloadRoute: typeof ApiV1ChannelsChannelIdDotreloadRoute
   ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute: typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute: typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
   ApiV1ChannelsChannelIdDotroutinesDotroutineIdRoute: typeof ApiV1ChannelsChannelIdDotroutinesDotroutineIdRouteWithChildren
@@ -682,6 +703,7 @@ const ApiV1ChannelsChannelIdRouteChildren: ApiV1ChannelsChannelIdRouteChildren =
     ApiV1ChannelsChannelIdDotmessagesRoute:
       ApiV1ChannelsChannelIdDotmessagesRoute,
     ApiV1ChannelsChannelIdDotreadRoute: ApiV1ChannelsChannelIdDotreadRoute,
+    ApiV1ChannelsChannelIdDotreloadRoute: ApiV1ChannelsChannelIdDotreloadRoute,
     ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute:
       ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute,
     ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute:

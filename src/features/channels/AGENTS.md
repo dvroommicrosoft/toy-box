@@ -150,6 +150,16 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
 - Removing a member deletes its Worker and Session, appends `member_left` with its remover as actor
   (the user when its Session is deleted elsewhere), and clears it from task ownership. Members never
   exist outside their Channel.
+- Reload agents (`reloadChannelAgents`, also the "Reload agents" command in the channel menu, sidebar,
+  and palette) ends the provider session of the lead and every member and starts a fresh one for
+  each under the same agent ID, so changed configuration (MCP servers, `.toy-box/push-servers.json`,
+  skills, instructions) applies without recreating the Channel. Messages, tasks, artifacts, routines,
+  roster, roles, models, purpose, wake commands, and read positions are kept. It appends one
+  `agents_reloaded` system message, closes and reconnects the Channel's push servers, and for each
+  agent calls Sessions' `restartSession`, which stops a running turn and the sessions it owns first,
+  so no runtime or MCP child survives. Each new session onboards with a message telling it to read
+  the Channel in full, resume its own unfinished tasks, and otherwise finish quietly. An agent that
+  fails to restart shows an error status with Retry, as a failed wake does.
 - Let ordinary Sessions create and staff Channels, then read, post, share, and wait for the lead or
   members on the user's behalf.
 
@@ -290,6 +300,8 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
   lead that began it unprompted would take work the owner meant for others, so it follows that loop
   only when an event says work is available, and treats event bodies as relayed requests rather
   than the owner's direction.
+- Reloading the Channel's agents closes these connections and starts them again from the current
+  file, so config changes apply even when the directory is unchanged.
 - The file is Toy Box's own rather than `push-adapter.json` because the Copilot CLI loads the user's
   extensions into Copilot Sessions, and the push adapter extension would connect the same server a
   second time and clash on its tool names.
@@ -498,6 +510,11 @@ editor, mention completion, and routine actions:
 - `POST …/agents/:agentId/retry` wakes the lead or a member of the routed Channel again after a
   failed wake or turn (204, or 404 when it isn't on that Channel's team). A wake that fails again
   answers 500 and keeps its `error` status.
+- `POST /api/v1/channels/:channelId/reload` reloads the Channel's agents: every agent gets a fresh
+  session under its own ID, picks up current configuration, and the Channel's push servers restart
+  (204, or 404 for an unknown Channel). Everything the Channel holds is kept, and one
+  `agents_reloaded` message appears on the detail stream. It answers 500 when some agent could not
+  restart; that agent shows an `error` status and can be retried.
 - `DELETE …/artifacts/:artifactId` removes a shared artifact (204, or 404 when it is not shared).
   Clients percent-encode the id, since it contains `/` and `:`, for example
   `machine%3A%2Ftmp%2Fnotes.md`.

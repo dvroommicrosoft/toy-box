@@ -122,7 +122,10 @@ export async function updateChannelMember(
  *  changed configuration applies. The Channel, its roster, and its history stay. Returns false for
  *  a missing Channel. A running turn is stopped first, as removing a member stops it, and the
  *  Channel's push servers reconnect from their current configuration. */
-export async function reloadChannelAgents(channelId: string, actor: ChannelActor): Promise<boolean> {
+export async function reloadChannelAgents(
+  channelId: string,
+  actor: ChannelActor,
+): Promise<boolean> {
   const database = new ChannelDatabase(await getStateDatabase());
   const channel = await database.getChannel(channelId);
   if (!channel) return false;

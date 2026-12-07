@@ -40,6 +40,12 @@ export const deleteChannel = createServerFn({ method: "POST" })
   .validator(channelIdentitySchema)
   .handler(({ data }): Promise<boolean> => channels.deleteChannel(data.channelId));
 
+export const reloadChannelAgents = createServerFn({ method: "POST" })
+  .validator(channelIdentitySchema)
+  .handler(({ data }): Promise<boolean> =>
+    channels.reloadChannelAgents(data.channelId, { type: "user" }),
+  );
+
 export const removeChannelMember = createServerFn({ method: "POST" })
   .validator(removeChannelMemberInputSchema)
   .handler(({ data }) => channels.removeChannelMember(data.agentId, { type: "user" }));

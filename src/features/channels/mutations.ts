@@ -23,6 +23,7 @@ import {
   removeChannelArtifact,
   removeChannelMember,
   resolveChannelRequest,
+  reloadChannelAgents,
   retryChannelAgent,
   runChannelRoutine,
   updateChannelMember,
@@ -53,6 +54,10 @@ export const channelMutations = {
       onSuccess: (_deleted, _variables, _result, { client }) => {
         applyWorkspaceEvent(client, { type: "channel.deleted", channelId });
       },
+    }),
+  reloadAgents: (channelId: string) =>
+    mutationOptions({
+      mutationFn: () => reloadChannelAgents({ data: { channelId } }),
     }),
   removeMember: (agentId: string) =>
     mutationOptions({

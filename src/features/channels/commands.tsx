@@ -1,4 +1,4 @@
-import { FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { FolderOpen, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { OpenFileDialog } from "@files/components/browser/OpenFileDialog";
 import type { Command } from "@/shared/commands/command";
 import { DestructiveConfirmationDialog } from "@/shared/dialogs/DestructiveConfirmationDialog";
@@ -31,6 +31,21 @@ export function channelCommands(channel: Omit<Channel, "tasks">): Command[] {
           },
         ]
       : []),
+    {
+      id: "channel.reloadAgents",
+      title: "Reload agents",
+      icon: RefreshCw,
+      run: () =>
+        openDialog((dialog) => (
+          <DestructiveConfirmationDialog
+            {...dialog}
+            title={`Reload agents in #${channel.name}?`}
+            description="This stops running turns and starts a fresh session for the lead and each member, so changes to their configuration apply. Messages, tasks, artifacts, and the roster are kept."
+            confirmLabel="Reload"
+            mutation={channelMutations.reloadAgents(channel.id)}
+          />
+        )),
+    },
     {
       id: "channel.delete",
       title: "Delete channel",
