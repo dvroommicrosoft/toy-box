@@ -50,6 +50,12 @@ export async function setSessionProvider(
   return persisted.provider;
 }
 
+/** Releases the native history association so the session can start a fresh provider session. */
+export async function clearSessionProvider(id: string): Promise<void> {
+  const db = await getStateDatabase();
+  await db`UPDATE sessions SET provider_id = NULL, native_id = NULL WHERE session_id = ${id}`;
+}
+
 export async function deleteSessionRecord(id: string): Promise<void> {
   const db = await getStateDatabase();
   await db`DELETE FROM sessions WHERE session_id = ${id}`;

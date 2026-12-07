@@ -21,7 +21,7 @@ import { broadcast } from "@workspace/server/events";
 import { deleteSessionWorkspaceState, updateSettings } from "@workspace/server/state";
 import { deleteSessionActivity } from "./activity";
 import { createSessionWorktree, deleteSessionWorktree } from "./worktrees";
-import { deleteSessionRecord, readSession, insertSession } from "./sessions";
+import { clearSessionProvider, deleteSessionRecord, readSession, insertSession } from "./sessions";
 import { evictCachedSnapshot } from "./snapshots";
 import { detachManagedSession, resolveSessionType } from "@/server/managedSessions";
 import { sharedMap } from "@/shared/server/processState";
@@ -50,6 +50,8 @@ export type CreateSessionOptions = {
   directory?: string;
   useWorktree?: boolean;
   parentSessionId?: string;
+  // A native ID other than the public one starts a provider session distinct from earlier ones.
+  nativeId?: string;
 };
 
 // ── Creation ──────────────────────────────────────────────────────────
@@ -116,6 +118,7 @@ export async function createSession(
     created = await createProviderSession(sessionId, {
       model,
       name,
+      nativeId: requested.nativeId,
       ...sessionConfiguration,
       directory: executionDirectory,
       artifactPath: record?.artifactPath,
@@ -324,6 +327,17 @@ export async function deleteSessionResources(
   // Publish first so other clients drop the session before its pin or Hyper setting clears.
   if (publish) broadcast({ type: "session.deleted", sessionId });
   await deleteSessionWorkspaceState(sessionId);
+}
+
+/** End a session's provider history and connection but keep its public record, files, worktree
+ *  and ownership, so it can start a fresh provider session under the same ID. */
+export async function releaseSessionProvider(sessionId: string): Promise<void> {
+  evictConnection(sessionId);
+  await evictions.get(sessionId);
+  await deleteProviderSession(sessionId);
+  await clearSessionProvider(sessionId);
+  evictCachedSnapshot(sessionId);
+  broadcast({ type: "session.touched", sessionId });
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────

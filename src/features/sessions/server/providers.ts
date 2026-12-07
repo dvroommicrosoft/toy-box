@@ -167,7 +167,7 @@ function configuration(
 
 export async function createSession(
   sessionId: string,
-  options: ConfigurationOptions & { name?: string },
+  options: ConfigurationOptions & { name?: string; nativeId?: string },
 ) {
   if ((await readSession(sessionId))?.provider) throw new Error("Session already exists.");
   const model = options.model ?? (await defaultModel());
@@ -177,6 +177,7 @@ export async function createSession(
     completion: createNativeSession(
       provider,
       sessionId,
+      options.nativeId ?? sessionId,
       configuration(sessionId, { ...options, model }),
       options.name,
     ),
@@ -192,10 +193,11 @@ export async function createSession(
 async function createNativeSession(
   provider: SessionProvider,
   sessionId: string,
+  nativeId: string,
   configuration: SessionConfiguration,
   name?: string,
 ) {
-  const connection = await provider.create(sessionId, { ...configuration, name });
+  const connection = await provider.create(nativeId, { ...configuration, name });
   try {
     const association = await setSessionProvider(sessionId, {
       id: provider.id,

@@ -29,6 +29,7 @@ import {
   getSessionSnapshot,
   isSessionRunning,
   recreateSession,
+  restartSession,
 } from "./index";
 import type { Session, SessionEvent, SessionMessage } from "@sessions/model";
 import { createInitialSessionState } from "@sessions/model/reducer";
@@ -168,6 +169,44 @@ describe("Session recreation", () => {
     expect(replacement.send).toHaveBeenCalledWith(
       expect.objectContaining({ clientId: "first-message", content: "Start fresh" }),
     );
+  });
+
+  test("restart starts a fresh native session under the same public ID and ends the running turn", async () => {
+    const { sessionId, create, resume } = await setup();
+    const previous = makeSession("previous-native-id");
+    await insertSession({ id: sessionId, createdAt: new Date(0), artifactPath: "keep.md" });
+    await setSessionProvider(sessionId, { id: "copilot", sessionId: "previous-native-id" });
+    resume.mockResolvedValueOnce(previous.session);
+    await deliverSessionMessage(sessionId, { content: "Working" });
+    expect(isSessionRunning(sessionId)).toBe(true);
+
+    const deleted: (string | undefined)[] = [];
+    spyOn(sdk, "deleteSession").mockImplementation(async (id) => {
+      deleted.push((await readSession(id))?.provider?.sessionId);
+    });
+    const replacement = makeSession("fresh-native-id");
+    let requestedNativeId: string | undefined;
+    create.mockImplementationOnce(async (id, options) => {
+      requestedNativeId = options?.nativeId;
+      return {
+        connection: replacement.session,
+        provider: await setSessionProvider(id, { id: "copilot", sessionId: requestedNativeId }),
+      };
+    });
+
+    await restartSession(sessionId, { content: "Reloaded" }, {});
+
+    expect(previous.abort).toHaveBeenCalled();
+    expect(previous.disconnect).toHaveBeenCalledTimes(1);
+    expect(deleted).toEqual(["previous-native-id"]);
+    expect(requestedNativeId).toBeString();
+    expect(requestedNativeId).not.toBe(sessionId);
+    expect(requestedNativeId).not.toBe("previous-native-id");
+    const record = await readSession(sessionId);
+    expect(record?.artifactPath).toBe("keep.md");
+    expect(record?.provider).toEqual({ id: "copilot", sessionId: requestedNativeId });
+    expect(replacement.send).toHaveBeenCalledWith(expect.objectContaining({ content: "Reloaded" }));
+    expect(isSessionRunning(sessionId)).toBe(true);
   });
 
   test("recreation projects its draft before announcing a live runtime", async () => {

@@ -245,6 +245,37 @@ export async function recreateSession(
   }
 }
 
+/** Start a fresh provider session under the same public ID, ending the running turn, the
+ *  sessions it owns, and its native history first. Its record, files and worktree stay, and
+ *  a delivery arriving meanwhile waits for, then joins, the new execution. */
+export async function restartSession(
+  sessionId: string,
+  message: MessageInput,
+  options: SessionCreationOptions,
+) {
+  const normalizedMessage = normalizeMessage(message);
+  await deleteOwnedSessions(sessionId);
+  await (await currentSessionExecution(sessionId))?.remove();
+  const start = (async () => {
+    await sessionRegistry.releaseSessionProvider(sessionId);
+    expectedCompletions.delete(sessionId);
+    return createExecutionForMessage(sessionId, normalizedMessage, {
+      ...options,
+      useWorktree: undefined,
+      nativeId: crypto.randomUUID(),
+    });
+  })().catch((error: unknown) => {
+    executions.delete(sessionId);
+    throw error;
+  });
+  executions.set(sessionId, start);
+  const execution = await start;
+  return {
+    disposition: await execution.deliver(normalizedMessage),
+    waitForCompletion: () => execution.waitForCompletion(),
+  };
+}
+
 /** Delete a session, including one still starting or already gone, and the complete
  *  tree of managed sessions it owns. */
 export async function deleteSession(
