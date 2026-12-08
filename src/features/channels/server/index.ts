@@ -822,7 +822,7 @@ async function wakeChannelAgent(
     await recordWakeFailure(database, agentId, lost ? `${message} ${lost}` : message);
     throw error;
   }
-  const change = await database.clearAgentStatus(agentId, "waiting");
+  const change = await database.clearAgentStatus(agentId, ["waiting"]);
   if (change) publishChannelChange(change);
 }
 
@@ -854,10 +854,7 @@ async function retainChannelAgent(worker: Worker, completion: SessionCompletion)
 
 async function recordWakeFailure(database: ChannelDatabase, agentId: string, error = "") {
   try {
-    const agent = await database.getAgent(agentId);
-    if (!agent) return;
     const change = await database.appendAgentTurnFailure(
-      agent.channelId,
       agentId,
       error.trim() || "The agent could not start.",
     );

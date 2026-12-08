@@ -1,30 +1,28 @@
-import { getSettings } from "@workspace/server/state/settings";
 import { getProcessValue } from "@/shared/server/processState";
+import { shutdown } from "@/shared/server/shutdown";
 import { userEnvironment } from "@/shared/server/userEnvironment";
-import { TerminalHost, type TerminalHostOptions } from "thrush/core";
+import { TerminalServer, type TerminalServerOptions } from "thrush/core";
 
-type HostedTerminal = Parameters<TerminalHostOptions["spawn"]>[0];
+type HostedTerminal = Parameters<TerminalServerOptions["pty"]>[0];
 
 /**
  * The server's shells, each named by the ID its client chooses. A shell no socket shows lives until
  * it has written nothing for 5 minutes, Thrush's default, so returning to the tab resumes it.
  */
-export const terminalHost = getProcessValue(
-  "terminal-host",
-  () =>
-    new TerminalHost(async (terminal) =>
-      spawnShell(
-        (await getSettings()).terminalShell.trim() || process.env.SHELL || "bash",
-        terminal,
-      ),
-    ),
-);
+export const terminalHost = getProcessValue("terminal-host", () => {
+  const server = new TerminalServer((terminal) => spawnShell(terminal));
+  // Live shells would keep the server running, so they end as it shuts down. A disposed server
+  // takes no new shells, so a Vite restart in development, which reruns startups, leaves it be.
+  shutdown.signal.addEventListener("abort", () => void server.dispose(), { once: true });
+  return server;
+});
 
-/** Starts the shell in a PTY for the terminal, or shows why it couldn't start. */
-export function spawnShell(shell: string, terminal: HostedTerminal) {
+/** Starts the terminal's shell in a PTY, or shows why it couldn't start. */
+export function spawnShell(terminal: HostedTerminal) {
   try {
-    const pty = Bun.spawn([shell], {
-      env: { ...userEnvironment(), TERM: "xterm-256color", COLORTERM: "truecolor" },
+    // Thrush's environment names the terminal type and hooks the shell up to report its commands.
+    const pty = Bun.spawn([terminal.shell], {
+      env: { ...userEnvironment(), ...terminal.environment },
       terminal: {
         cols: terminal.columns,
         rows: terminal.rows,
@@ -41,7 +39,7 @@ export function spawnShell(shell: string, terminal: HostedTerminal) {
     console.error("[terminal] Unable to start shell:", error);
     const message = error instanceof Error ? error.message : String(error);
     terminal.write(
-      new TextEncoder().encode(`\x1b[31mUnable to start ${shell}: ${message}\x1b[0m\r\n`),
+      new TextEncoder().encode(`\x1b[31mUnable to start ${terminal.shell}: ${message}\x1b[0m\r\n`),
     );
     // A shell that ended would close the pane before its user reads why, so the reason stays on
     // screen until Close, and reopening the pane tries again.

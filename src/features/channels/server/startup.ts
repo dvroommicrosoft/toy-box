@@ -3,8 +3,7 @@ import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { getSessionActivity } from "@sessions/server/state/activity";
 import { listWorkers } from "@workers/server";
 import { channelAgentMetadataSchema } from "@channels/model";
-import { getSessionSnapshot } from "@sessions/server/runtime";
-import { ChannelDatabase } from "./database";
+import { ChannelDatabase, type ChannelChange } from "./database";
 import {
   connectChannelPushServers,
   endWakeCommand,
@@ -15,23 +14,29 @@ import { closeAllChannelPushServers } from "./pushServers";
 import { startChannelPush } from "./push";
 import { isWakeCommandRunning, stopWakeCommand, stopWakeCommands } from "./wakeCommands";
 
-/** Working status belongs to an execution; waiting survives it and can schedule a wake. */
+/** Working status belongs to an execution, and a failed run leaves its error, kept through reads
+ *  and restarts, until the agent's next run starts. Waiting survives an execution and can schedule
+ *  a wake. */
 export default async function startChannels(): Promise<VoidFunction> {
   const db = await getStateDatabase();
   const channels = new ChannelDatabase(db);
   const unsubscribe = subscribeWorkspaceEvents((event) => {
-    if (event.type === "session.idle") {
-      void clearFinishedStatus(event.sessionId);
+    // A failed run records its error publicly; any other ended run clears its working status.
+    if (event.type === "session.unread" && event.error) {
+      void publishStatus(channels.appendAgentTurnFailure(event.sessionId, event.error));
+    } else if (event.type === "session.idle" || event.type === "session.unread") {
+      void publishStatus(channels.clearAgentStatus(event.sessionId, ["working", "error"]));
     } else if (event.type === "session.running") {
-      void clearErrorStatus(event.sessionId);
-    } else if (event.type === "session.unread") {
-      void recordTurnFailure(event.sessionId);
+      // Each run starts clean, so a run that fails again records its own failure.
+      void publishStatus(channels.clearAgentStatus(event.sessionId, ["error"]));
     }
     if (event.type === "session.deleted") void stopWakeCommand(event.sessionId);
   });
   for (const worker of await listWorkers("channel")) {
     const status = getSessionActivity(worker.sessionId)?.status;
-    if (status !== "running" && status !== "waiting") await clearWorkingStatus(worker.sessionId);
+    // Executions end with the server, but a failed run's error stays until the agent runs again.
+    if (status !== "running" && status !== "waiting")
+      await publishStatus(channels.clearAgentStatus(worker.sessionId, ["working"]));
     // A recorded wake command was stopped with its server, unless a dev reload kept it running.
     const { wakeCommand } = channelAgentMetadataSchema.parse(worker.metadata);
     if (wakeCommand && !isWakeCommandRunning(worker.sessionId))
@@ -50,51 +55,12 @@ export default async function startChannels(): Promise<VoidFunction> {
     return stopWakeCommands();
   };
 
-  function clearWorkingStatus(agentId: string) {
-    // Enqueue synchronously so a subsequent turn's status write follows this clear.
-    return channels
-      .clearAgentStatus(agentId, "working")
+  /** Callers start the write synchronously, so a subsequent turn's status write follows it. */
+  function publishStatus(change: Promise<ChannelChange | null>) {
+    return change
       .then((change) => {
         if (change) publishChannelChange(change);
       })
-      .catch((error: unknown) => console.error("Failed to clear Channel working status:", error));
-  }
-
-  function clearFinishedStatus(agentId: string) {
-    return clearWorkingStatus(agentId);
-  }
-
-  function clearErrorStatus(agentId: string) {
-    return channels
-      .clearAgentStatus(agentId, "error")
-      .then((change) => {
-        if (change) publishChannelChange(change);
-      })
-      .catch((error: unknown) => console.error("Failed to clear Channel error status:", error));
-  }
-
-  async function recordTurnFailure(agentId: string) {
-    try {
-      const agent = await channels.getAgent(agentId);
-      if (!agent) {
-        await clearWorkingStatus(agentId);
-        return;
-      }
-      const snapshot = await getSessionSnapshot(agentId);
-      const last = snapshot.messages.at(-1);
-      if (last?.role !== "assistant" || !last.error) {
-        await clearWorkingStatus(agentId);
-        return;
-      }
-      const result = await channels.appendAgentTurnFailure(agent.channelId, agentId, last.error);
-      if (result) {
-        publishChannelChange(result);
-      } else {
-        await clearWorkingStatus(agentId);
-      }
-    } catch (error) {
-      console.error("Failed to record Channel turn failure:", error);
-      await clearWorkingStatus(agentId);
-    }
+      .catch((error: unknown) => console.error("Failed to settle Channel agent status:", error));
   }
 }

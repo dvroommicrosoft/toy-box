@@ -7,7 +7,9 @@ test("a shell that can't start shows why and stays open until closed", () => {
   const written: string[] = [];
   let closed = false;
 
-  const pty = spawnShell("/nonexistent-shell", {
+  const pty = spawnShell({
+    shell: "/nonexistent-shell",
+    environment: {},
     columns: 80,
     rows: 24,
     write: (bytes) => written.push(new TextDecoder().decode(bytes)),

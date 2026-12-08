@@ -15,6 +15,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   channelAgentMetadataSchema,
+  type ChannelAgentStatus,
   type ChannelCatalogEntry,
   type ChannelEvent,
 } from "@channels/model";
@@ -22,7 +23,6 @@ import { machineFile, workspaceFileId } from "@files/model";
 import type { Worker } from "@workers/model";
 import { createFileServeUrl } from "@files/model/paths";
 import { reduceChannelState } from "@channels/model/reducer";
-import { createInitialSessionState } from "@sessions/model/reducer";
 import { openTestDatabase } from "@/server/testFixtures";
 import { waitFor } from "@/shared/testFixtures";
 import { getServer } from "@workspace/server/installation";
@@ -37,7 +37,6 @@ const runtime = {
   deliverSessionMessage: mock<typeof realRuntime.deliverSessionMessage>(),
   deliverSystemMessage: mock<typeof realRuntime.deliverSystemMessage>(),
   deleteSession: mock<typeof realRuntime.deleteSession>(),
-  getSessionSnapshot: mock<typeof realRuntime.getSessionSnapshot>(),
   restartSession: mock<typeof realRuntime.restartSession>(),
 };
 mock.module("@sessions/server/runtime", () => ({ ...realRuntime, ...runtime }));
@@ -48,7 +47,7 @@ afterAll(() => {
 const { detachManagedSession } = await import("@/server/managedSessions");
 const { RefusalError } = await import("@/shared/server/http");
 const { getWorker } = await import("@workers/server");
-const { deleteSessionActivity, setSessionActivity } =
+const { deleteSessionActivity, markSessionRead, setSessionActivity } =
   await import("@sessions/server/state/activity");
 const { setSessionProvider } = await import("@sessions/server/state/sessions");
 const workspaceEvents = await import("@workspace/server/events");
@@ -101,7 +100,6 @@ beforeEach(() => {
   runtime.restartSession.mockReset().mockResolvedValue(started);
   runtime.deliverSystemMessage.mockReset().mockResolvedValue(started);
   runtime.deleteSession.mockReset().mockResolvedValue();
-  runtime.getSessionSnapshot.mockReset().mockResolvedValue(createInitialSessionState());
 });
 
 // A member created without a model takes the workspace default, read without starting providers.
@@ -1434,50 +1432,48 @@ test("session completion and startup clear working status, preserving waits and 
   expect(events.every(({ type }) => type === "status")).toBe(true);
 });
 
-test("a failed channel turn publishes its full error and retains a short status until the next run", async () => {
+test("a failed run publishes its full error and shows it in one line until the agent runs again", async () => {
   const channels = await openChannels();
-  const channel = await createStoredChannel(channels, { name: "Refusal", ...CHANNEL_DEFAULTS });
-  const { member } = await channels.createMember(channelAgent(channel.id, "refused", "Refused"));
-  const error = "Provider refusal details ".repeat(8);
-  runtime.getSessionSnapshot.mockResolvedValue(
-    createInitialSessionState({ messages: [{ role: "assistant", content: "", error }] }),
-  );
-  await setChannelAgentStatus(member.id, { status: "Working" });
-
-  const events: ChannelEvent[] = [];
-  onTestFinished(subscribeChannelEvents(channel.id, (event) => events.push(event)));
-  onTestFinished(await startChannels());
+  const channel = await createStoredChannel(channels, { name: "Errors", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "designer", "Designer"));
   onTestFinished(() => deleteSessionActivity(member.id));
-  setSessionActivity(member.id, "unread");
-  await waitFor(() =>
-    events.some(
-      (event) =>
-        event.type === "message" &&
-        event.message.sender.type === "system" &&
-        typeof event.message.content !== "string" &&
-        event.message.content.type === "agent_turn_failed",
-    ),
-  );
+  onTestFinished(await startChannels());
+  await setChannelAgentStatus(member.id, { status: "Designing the drop" });
 
-  expect((await channels.getAgent(member.id))?.status).toEqual({
-    state: "error",
-    text: error.trim().slice(0, 100).trim(),
-  });
+  const statuses: (ChannelAgentStatus | undefined)[] = [];
+  const events: ChannelEvent[] = [];
+  onTestFinished(
+    subscribeChannelEvents(channel.id, (event) => {
+      events.push(event);
+      if (event.type === "status") statuses.push(event.status);
+    }),
+  );
+  setSessionActivity(member.id, "running");
+  const limit = `You've hit your 5-hour limit.\n${"Upgrade for more usage. ".repeat(8)}`;
+  setSessionActivity(member.id, "unread", limit);
+  await waitFor(() => events.some(({ type }) => type === "message"));
+  expect(statuses).toEqual([
+    {
+      state: "error",
+      text: expect.stringMatching(/^You've hit your 5-hour limit\. Upgrade for more usage\..*…$/),
+    },
+  ]);
+  expect(statuses[0]?.text.length).toBeLessThanOrEqual(100);
   expect((await channels.listMessagesAfter(channel.id)).at(-1)?.content).toEqual({
     type: "agent_turn_failed",
     actor: { type: "agent", agentId: member.id },
-    error: error.trim(),
+    error: limit.trim(),
   });
-  expect(await channels.appendAgentTurnFailure(channel.id, member.id, error)).toBeNull();
+  expect(await channels.appendAgentTurnFailure(member.id, limit)).toBeNull();
 
-  const cleared = Promise.withResolvers<void>();
-  const unsubscribe = subscribeChannelEvents(channel.id, (event) => {
-    if (event.type === "status" && event.agentId === member.id && !event.status) cleared.resolve();
-  });
+  // Reading the session leaves the error, and the next run starts clean and ends without one.
+  markSessionRead(member.id);
   setSessionActivity(member.id, "running");
-  await cleared.promise;
-  unsubscribe();
+  await waitFor(() => statuses.length === 2);
+  expect(statuses[1]).toBeUndefined();
+  setSessionActivity(member.id, "unread");
   expect((await channels.getAgent(member.id))?.status).toBeUndefined();
+  expect(statuses).toHaveLength(2);
 });
 
 test("a wake that can't start an agent fails its turn once, and a retry wakes it to read everything", async () => {

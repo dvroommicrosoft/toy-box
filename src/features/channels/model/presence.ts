@@ -2,12 +2,12 @@ import type { ChannelAgent, ChannelAgentStatus } from ".";
 
 /**
  * How an agent appears to the rest of the Channel. A running session is working. An idle agent can
- * still be waiting on someone. Runtime activity wins while turn-start and turn-end writes settle.
+ * still be waiting on someone, or show the error its last run ended in. Runtime activity wins while
+ * turn-start and turn-end writes settle.
  */
 export type ChannelAgentPresence =
   | { state: "working"; text?: string }
-  | Extract<ChannelAgentStatus, { state: "waiting" }>
-  | Extract<ChannelAgentStatus, { state: "error" }>
+  | Extract<ChannelAgentStatus, { state: "waiting" | "error" }>
   | { state: "idle" };
 
 export function channelAgentPresence(
@@ -19,6 +19,5 @@ export function channelAgentPresence(
       ? { state: "working", text: status.text }
       : { state: "working" };
   }
-  if (status?.state === "error") return status;
-  return status?.state === "waiting" ? status : { state: "idle" };
+  return status?.state === "waiting" || status?.state === "error" ? status : { state: "idle" };
 }

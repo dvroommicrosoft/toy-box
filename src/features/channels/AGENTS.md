@@ -330,8 +330,8 @@ are handles. Otherwise Session tools keep agent IDs: rosters, created members, a
 Channel agents' write results carry only what the call didn't already know: a share returns its
 `artifactId`, created members their handles, a member edit its handle, and other writes a word.
 
-Presence governs working, waiting, and idle for clients and tool projections; stored status supplies
-text and message targets only while its state matches that presence. `channelAgentPresence` derives
+Presence governs working, waiting, error, and idle for clients and tool projections; stored status
+supplies text and message targets only while its state matches that presence. `channelAgentPresence` derives
 it from stored status and whether the agent's Session is running, so no stream carries it: tools and
 push read server Session activity, the browser reads its Session activity, and native clients read
 the catalog's `working`.
@@ -342,9 +342,11 @@ A turn start clears only a prior waiting status. Session completion clears any r
 status, and startup clears working statuses left behind by inactive executions. `finish_agent_turn`
 clears active status and its projected activity reaction, or leaves a waiting status, optionally
 with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn.
-A turn that ends in an error, a provider refusal included, appends an `agent_turn_failed` system
-message, sets an `error` status naming it, and sends an error push; the agent's next run clears
-that status. A wake that can't start the agent, as when its provider's CLI isn't on the server's
+A run whose `session.unread` carries an error, a provider refusal or usage limit included, appends
+an `agent_turn_failed` system message with the full error, sets an `error` status holding it on one
+line, truncated to `CHANNEL_STATUS_TEXT_LIMIT`, and sends an error push. The status stays through
+reads and restarts, since startup clears only working statuses, until the agent's next run starts;
+a run that ends cleanly clears any status it left. A wake that can't start the agent, as when its provider's CLI isn't on the server's
 PATH, fails its turn the same way, and so does a lead's or member's first start. Its worker stays
 without a provider session, so its next wake starts it with its first message instead of
 delivering one. Repeated failures with the same error leave the status unchanged

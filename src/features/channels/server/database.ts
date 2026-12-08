@@ -11,6 +11,7 @@ import {
   channelSystemMessageContentSchema,
   channelRepliesSchema,
   CHANNEL_LEAD_PROFILE,
+  CHANNEL_STATUS_TEXT_LIMIT,
   resolveChannelAgentId,
   type Channel,
   type ChannelCatalogEntry,
@@ -42,6 +43,7 @@ import {
 } from "@channels/model";
 import { reduceChannel } from "@channels/model/reducer";
 import { applyPatch } from "@channels/model/changes";
+import { truncateNotificationText } from "@channels/model/notificationText";
 import type { EntityGroup } from "@/shared/entityGroup";
 import { previewSchema } from "@/shared/preview";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
@@ -318,18 +320,23 @@ export class ChannelDatabase {
     return changeAgentStatus(this.db, agentId, status, required);
   }
 
-  async clearAgentStatus(agentId: string, state: ChannelAgentStatus["state"]) {
-    return changeAgentStatus(this.db, agentId, undefined, false, state);
+  /** Clears the agent's status only while it's in one of `states`. */
+  async clearAgentStatus(agentId: string, states: readonly ChannelAgentStatus["state"][]) {
+    return changeAgentStatus(this.db, agentId, undefined, false, states);
   }
 
-  async appendAgentTurnFailure(channelId: string, agentId: string, error: string) {
+  /** Records a failed run or wake: its status keeps the error to one line, and the transcript
+   *  keeps it whole. */
+  async appendAgentTurnFailure(agentId: string, error: string) {
     return inStateTransaction(this.db, async (db) => {
       const worker = await new WorkerDatabase(db).get(agentId, "channel");
-      if (!worker || worker.channelId !== channelId) return null;
-      const status = await changeAgentStatusInTransaction(db, agentId, {
-        state: "error",
-        text: error.slice(0, 100).trim(),
-      });
+      if (!worker) return null;
+      const { channelId } = worker;
+      const text = truncateNotificationText(
+        error.replace(/\s+/g, " ").trim(),
+        CHANNEL_STATUS_TEXT_LIMIT,
+      );
+      const status = await changeAgentStatusInTransaction(db, agentId, { state: "error", text });
       if (!status) return null;
       const change = await appendSystemMessage(db, channelId, {
         type: "agent_turn_failed",
@@ -1095,10 +1102,10 @@ async function changeAgentStatus(
   agentId: string,
   status: ChannelAgentStatus | undefined,
   required: boolean,
-  requiredState?: ChannelAgentStatus["state"],
+  requiredStates?: readonly ChannelAgentStatus["state"][],
 ) {
   return inStateTransaction(db, (transaction) =>
-    changeAgentStatusInTransaction(transaction, agentId, status, required, requiredState),
+    changeAgentStatusInTransaction(transaction, agentId, status, required, requiredStates),
   );
 }
 
@@ -1107,7 +1114,7 @@ async function changeAgentStatusInTransaction(
   agentId: string,
   status: ChannelAgentStatus | undefined,
   required = false,
-  requiredState?: ChannelAgentStatus["state"],
+  requiredStates?: readonly ChannelAgentStatus["state"][],
 ) {
   const worker = await new WorkerDatabase(transaction).get(agentId, "channel");
   if (!worker) {
@@ -1115,7 +1122,8 @@ async function changeAgentStatusInTransaction(
     return null;
   }
   const metadata = channelAgentMetadataSchema.parse(worker.metadata);
-  if (requiredState && metadata.status?.state !== requiredState) return null;
+  if (requiredStates && !(metadata.status && requiredStates.includes(metadata.status.state)))
+    return null;
   const { wakeCommand } = metadata;
   const next = status?.state === "waiting" && wakeCommand ? { ...status, wakeCommand } : status;
   if (Bun.deepEquals(metadata.status, next)) return null;
