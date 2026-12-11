@@ -185,17 +185,17 @@ const sendLeadMessageParameters = sendChannelMessageParameters
       .boolean()
       .optional()
       .describe(
-        "Flags this message as needing the user's decision, context, or action until the user replies to or resolves this request, or you resolve it. A free-typed user post leaves it open.",
+        "Flags this message as a request for the user's decision, approval, or context, open until the user replies to or resolves it, or you resolve it. A free-typed user post leaves it open. Ask the question in the message. A decision, approval, or choice takes replies and no action.",
       ),
     action: channelActionSchema
       .optional()
       .describe(
-        'Everything the user must do, self-contained: the exact command in a fenced code block, or the value, link, or choice they need. Never point elsewhere, such as "see above" or "read the message". Markdown, at most 1,000 characters. Shown apart from the message so it stays visible when a long message is collapsed, and its plain text becomes the notification. Keep context and reasoning in the message. Setting it flags the message as a request.',
+        'Only for something the user must do themselves outside the reply, such as a command to run, a sign-in, a permission grant, or a value only they can supply, never a decision, approval, or choice. Self-contained: the exact command in a fenced code block, or the step and the value it needs. Never point elsewhere, such as "see above" or "read the message". Markdown, at most 1,000 characters. Shown apart from the message so it stays visible when a long message is collapsed, and its plain text becomes the notification. Keep context and reasoning in the message. Setting it flags the message as a request.',
       ),
     replies: channelRepliesSchema
       .optional()
       .describe(
-        "Two to four short answers the user can post with one click, such as Yes and Not yet, with your recommendation first. Requires request or action.",
+        "Two to four short answers the user can post with one click, such as Yes and Not yet, with your recommendation first. Every decision, approval, or choice needs them. Requires request or action.",
       ),
   })
   .refine(({ request, action, replies }) => !replies || request || action, {
