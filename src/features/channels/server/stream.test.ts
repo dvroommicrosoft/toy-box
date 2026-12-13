@@ -119,7 +119,7 @@ test("a reply committed after the durable read cannot advance the snapshot beyon
   const before = (await channels.getChannel(channel.id))!;
   const transaction = database.inStateTransaction;
   // Commit the reply immediately after the first read transaction, before its caller resumes.
-  // Separately reading metadata or the request afterward would produce a torn public snapshot.
+  // Separately reading metadata afterward would produce a torn public snapshot.
   const reads = spyOn(database, "inStateTransaction").mockImplementationOnce(
     async (db, operation) => {
       const result = await transaction(db, operation);
@@ -169,9 +169,9 @@ test("cached reconnects replay then resume; an expired cursor replaces history",
   expect(reads).not.toHaveBeenCalled();
   current.stop();
   releaseChannelEvents(channel.id);
-  // The snapshot carries the revision and request at its top level, so its Channel is the bare
-  // metadata, without the catalog's group.
-  const { revision: _revision, request: _request, group: _group, ...metadata } = changed.channel!;
+  // The snapshot carries the revision at its top level, so its Channel is the bare metadata,
+  // without the catalog's inbox and group.
+  const { revision: _revision, inbox: _inbox, group: _group, ...metadata } = changed.channel!;
   const expired = subscribe(channel.id, 0);
   expect(await expired.next()).toMatchObject({
     type: "snapshot",

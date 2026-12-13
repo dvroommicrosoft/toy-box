@@ -1,226 +1,770 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T-58 mock: channel inbox in the sidebar hover card and rail</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0); --popover: oklch(0.205 0 0);
-    --muted: oklch(0.269 0 0); --muted-foreground: oklch(0.708 0 0);
-    --border: oklch(0.3 0 0); --accent: #facc15;
-    --unread: oklch(0.707 0.165 254.624); --waiting: #f59e0b;
-    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--background); color: var(--foreground); }
-  button { font: inherit; color: inherit; }
-  .bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted-foreground); flex-wrap: wrap; }
-  .bar b { color: var(--foreground); }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .seg button { background: none; border: 0; padding: 4px 10px; cursor: pointer; color: var(--muted-foreground); }
-  .seg button[aria-pressed=true] { background: var(--muted); color: var(--foreground); }
-  .app { display: flex; height: calc(100vh - 42px); }
-  .sidebar { width: 280px; border-right: 1px solid var(--border); display: flex; flex-direction: column; background: color-mix(in srgb, var(--muted) 30%, var(--background)); }
-  .sidebar.rail { width: 56px; }
-  .head { display: flex; gap: 6px; align-items: center; padding: 10px; }
-  .search { flex: 1; height: 30px; border: 1px solid var(--border); border-radius: 8px; padding: 0 8px; color: var(--muted-foreground); display: flex; align-items: center; font-size: 13px; }
-  .rail .search, .rail .label, .rail .row .name, .rail .row .sub, .rail .row .marks, .rail .foot .title { display: none; }
-  .rail .head { flex-direction: column; }
-  .icon { position: relative; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 0; background: none; cursor: pointer; color: var(--muted-foreground); }
-  .icon:hover { background: var(--muted); color: var(--foreground); }
-  .icon .dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--background); }
-  .split { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--muted); cursor: pointer; }
-  .label { padding: 6px 14px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
-  .list { flex: 1; overflow: auto; padding: 0 6px; }
-  .row { display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; position: relative; }
-  .row:hover, .row.hot { background: var(--muted); }
-  .av { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-size: 14px; flex: none; position: relative; }
-  .rail .av .mini { display: block; }
-  .av .mini { display: none; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--background); }
-  .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .grow { flex: 1; min-width: 0; }
-  .marks { display: flex; gap: 4px; }
-  .d { width: 8px; height: 8px; border-radius: 50%; }
-  .w { background: var(--waiting); } .u { background: var(--unread); }
-  .ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted-foreground); border-top-color: transparent; }
-  .foot { border-top: 1px solid var(--border); padding: 10px; display: flex; gap: 8px; align-items: center; font-weight: 700; }
-  .main { flex: 1; display: grid; place-items: center; color: var(--muted-foreground); padding: 24px; text-align: center; }
-  .card { position: fixed; width: min(27rem, calc(100vw - 300px)); max-height: 38rem; background: var(--popover); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px 12px; box-shadow: 0 12px 40px rgb(0 0 0 / .45); display: none; flex-direction: column; gap: 8px; z-index: 5; }
-  .card.open { display: flex; }
-  .msgs { overflow: auto; display: flex; flex-direction: column; }
-  .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 4px; }
-  .meta .who { font-weight: 600; }
-  .meta .time { margin-left: auto; color: var(--muted-foreground); cursor: pointer; background: none; border: 0; padding: 0; }
-  .meta .time:hover { text-decoration: underline; color: var(--foreground); }
-  .sav { width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; }
-  .req { margin: 6px 0; border: 1px solid color-mix(in srgb, var(--waiting) 40%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 10%, transparent); background: color-mix(in srgb, var(--muted) 50%, transparent); border-radius: 12px; padding: 10px 14px; }
-  .action { margin-top: 8px; border-radius: 10px; padding: 8px 12px; background: color-mix(in srgb, var(--waiting) 12%, var(--popover)); border: 1px solid color-mix(in srgb, var(--waiting) 35%, transparent); font-weight: 500; }
-  .action code { font-weight: 400; display: block; margin-top: 4px; background: var(--background); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
-  .replies { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .chip { border: 1px solid var(--border); background: var(--background); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
-  .chip:hover { background: var(--muted); }
-  .chip .plus { color: var(--waiting); margin-left: 4px; }
-  .ghost { border: 0; background: none; color: var(--muted-foreground); cursor: pointer; font-size: 13px; padding: 4px 8px; }
-  .msg { position: relative; padding: 6px 6px 6px 16px; border-radius: 6px; margin: 4px 0; cursor: pointer; }
-  .msg:hover { background: color-mix(in srgb, var(--muted) 60%, transparent); }
-  .msg::before { content: ""; position: absolute; left: 4px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: var(--unread); }
-  .done { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 16px 0; color: var(--muted-foreground); }
-  .composer { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; background: var(--background); }
-  .composer .ta { min-height: 38px; color: var(--muted-foreground); white-space: pre-wrap; }
-  .composer .ta.has { color: var(--foreground); }
-  .composer .tools { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted-foreground); }
-  .send { border: 0; border-radius: 8px; background: var(--foreground); color: var(--background); padding: 3px 10px; cursor: pointer; }
-  .note { font-size: 12px; color: var(--muted-foreground); border-top: 1px dashed var(--border); padding-top: 6px; }
-  .session-card { width: min(34rem, calc(100vw - 300px)); }
-  .transcript { font-size: 13px; display: flex; flex-direction: column; gap: 8px; padding: 4px; }
-  .bubble-user { align-self: flex-end; background: var(--muted); border-radius: 12px; padding: 6px 10px; max-width: 80%; }
-</style>
-</head>
-<body>
-<div class="bar">
-  <b>T-58 · Sidebar</b>
-  <span>Sidebar:</span>
-  <span class="seg" id="mode"><button aria-pressed="true" data-v="full">Expanded</button><button aria-pressed="false" data-v="rail">Collapsed rail</button></span>
-  <span>List (server setting):</span>
-  <span class="seg" id="list"><button aria-pressed="true" data-v="channels">Channels (new default)</button><button aria-pressed="false" data-v="sessions">Sessions</button></span>
-  <span>Requests:</span>
-  <span class="seg" id="variant"><button aria-pressed="true" data-v="A">A · keep fork: answer each</button><button aria-pressed="false" data-v="B">B · upstream: one reply settles all</button></span>
-  <span>Hover (click) a row to open its card.</span>
-</div>
-<div class="app">
-  <aside class="sidebar" id="sidebar">
-    <div class="head">
-      <div class="search">Search…</div>
-      <button class="icon" title="Inbox (2)" id="inboxBtn">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-        <span class="dot w"></span>
-      </button>
-      <button class="split" id="splitBtn">+ Channel ▾</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>T-58 mock: channel inbox in the sidebar hover card and rail</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --background: oklch(0.145 0 0);
+        --foreground: oklch(0.985 0 0);
+        --card: oklch(0.205 0 0);
+        --popover: oklch(0.205 0 0);
+        --muted: oklch(0.269 0 0);
+        --muted-foreground: oklch(0.708 0 0);
+        --border: oklch(0.3 0 0);
+        --accent: #facc15;
+        --unread: oklch(0.707 0.165 254.624);
+        --waiting: #f59e0b;
+        font:
+          14px/1.45 ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--muted-foreground);
+        flex-wrap: wrap;
+      }
+      .bar b {
+        color: var(--foreground);
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .seg button {
+        background: none;
+        border: 0;
+        padding: 4px 10px;
+        cursor: pointer;
+        color: var(--muted-foreground);
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--muted);
+        color: var(--foreground);
+      }
+      .app {
+        display: flex;
+        height: calc(100vh - 42px);
+      }
+      .sidebar {
+        width: 280px;
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        background: color-mix(in srgb, var(--muted) 30%, var(--background));
+      }
+      .sidebar.rail {
+        width: 56px;
+      }
+      .head {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        padding: 10px;
+      }
+      .search {
+        flex: 1;
+        height: 30px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0 8px;
+        color: var(--muted-foreground);
+        display: flex;
+        align-items: center;
+        font-size: 13px;
+      }
+      .rail .search,
+      .rail .label,
+      .rail .row .name,
+      .rail .row .sub,
+      .rail .row .marks,
+      .rail .foot .title {
+        display: none;
+      }
+      .rail .head {
+        flex-direction: column;
+      }
+      .icon {
+        position: relative;
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        color: var(--muted-foreground);
+      }
+      .icon:hover {
+        background: var(--muted);
+        color: var(--foreground);
+      }
+      .icon .dot {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--background);
+      }
+      .split {
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--muted);
+        cursor: pointer;
+      }
+      .label {
+        padding: 6px 14px 4px;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted-foreground);
+      }
+      .list {
+        flex: 1;
+        overflow: auto;
+        padding: 0 6px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 7px 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        position: relative;
+      }
+      .row:hover,
+      .row.hot {
+        background: var(--muted);
+      }
+      .av {
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        font-size: 14px;
+        flex: none;
+        position: relative;
+      }
+      .rail .av .mini {
+        display: block;
+      }
+      .av .mini {
+        display: none;
+        position: absolute;
+        top: -3px;
+        right: -3px;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--background);
+      }
+      .name {
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sub {
+        font-size: 12px;
+        color: var(--muted-foreground);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .marks {
+        display: flex;
+        gap: 4px;
+      }
+      .d {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+      .w {
+        background: var(--waiting);
+      }
+      .u {
+        background: var(--unread);
+      }
+      .ring {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        border: 2px solid var(--muted-foreground);
+        border-top-color: transparent;
+      }
+      .foot {
+        border-top: 1px solid var(--border);
+        padding: 10px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-weight: 700;
+      }
+      .main {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        color: var(--muted-foreground);
+        padding: 24px;
+        text-align: center;
+      }
+      .card {
+        position: fixed;
+        width: min(27rem, calc(100vw - 300px));
+        max-height: 38rem;
+        background: var(--popover);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 8px 12px 12px;
+        box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        z-index: 5;
+      }
+      .card.open {
+        display: flex;
+      }
+      .msgs {
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        margin-bottom: 4px;
+      }
+      .meta .who {
+        font-weight: 600;
+      }
+      .meta .time {
+        margin-left: auto;
+        color: var(--muted-foreground);
+        cursor: pointer;
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      .meta .time:hover {
+        text-decoration: underline;
+        color: var(--foreground);
+      }
+      .sav {
+        width: 16px;
+        height: 16px;
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+        font-size: 10px;
+      }
+      .req {
+        margin: 6px 0;
+        border: 1px solid color-mix(in srgb, var(--waiting) 40%, transparent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 10%, transparent);
+        background: color-mix(in srgb, var(--muted) 50%, transparent);
+        border-radius: 12px;
+        padding: 10px 14px;
+      }
+      .action {
+        margin-top: 8px;
+        border-radius: 10px;
+        padding: 8px 12px;
+        background: color-mix(in srgb, var(--waiting) 12%, var(--popover));
+        border: 1px solid color-mix(in srgb, var(--waiting) 35%, transparent);
+        font-weight: 500;
+      }
+      .action code {
+        font-weight: 400;
+        display: block;
+        margin-top: 4px;
+        background: var(--background);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+      .replies {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .chip {
+        border: 1px solid var(--border);
+        background: var(--background);
+        border-radius: 8px;
+        padding: 4px 10px;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .chip:hover {
+        background: var(--muted);
+      }
+      .chip .plus {
+        color: var(--waiting);
+        margin-left: 4px;
+      }
+      .ghost {
+        border: 0;
+        background: none;
+        color: var(--muted-foreground);
+        cursor: pointer;
+        font-size: 13px;
+        padding: 4px 8px;
+      }
+      .msg {
+        position: relative;
+        padding: 6px 6px 6px 16px;
+        border-radius: 6px;
+        margin: 4px 0;
+        cursor: pointer;
+      }
+      .msg:hover {
+        background: color-mix(in srgb, var(--muted) 60%, transparent);
+      }
+      .msg::before {
+        content: "";
+        position: absolute;
+        left: 4px;
+        top: 12px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--unread);
+      }
+      .done {
+        display: flex;
+        gap: 6px;
+        justify-content: center;
+        align-items: center;
+        padding: 16px 0;
+        color: var(--muted-foreground);
+      }
+      .composer {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 8px 10px;
+        background: var(--background);
+      }
+      .composer .ta {
+        min-height: 38px;
+        color: var(--muted-foreground);
+        white-space: pre-wrap;
+      }
+      .composer .ta.has {
+        color: var(--foreground);
+      }
+      .composer .tools {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .send {
+        border: 0;
+        border-radius: 8px;
+        background: var(--foreground);
+        color: var(--background);
+        padding: 3px 10px;
+        cursor: pointer;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--muted-foreground);
+        border-top: 1px dashed var(--border);
+        padding-top: 6px;
+      }
+      .session-card {
+        width: min(34rem, calc(100vw - 300px));
+      }
+      .transcript {
+        font-size: 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 4px;
+      }
+      .bubble-user {
+        align-self: flex-end;
+        background: var(--muted);
+        border-radius: 12px;
+        padding: 6px 10px;
+        max-width: 80%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <b>T-58 · Sidebar</b>
+      <span>Sidebar:</span>
+      <span class="seg" id="mode"
+        ><button aria-pressed="true" data-v="full">Expanded</button
+        ><button aria-pressed="false" data-v="rail">Collapsed rail</button></span
+      >
+      <span>List (server setting):</span>
+      <span class="seg" id="list"
+        ><button aria-pressed="true" data-v="channels">Channels (new default)</button
+        ><button aria-pressed="false" data-v="sessions">Sessions</button></span
+      >
+      <span>Requests:</span>
+      <span class="seg" id="variant"
+        ><button aria-pressed="true" data-v="A">A · keep fork: answer each</button
+        ><button aria-pressed="false" data-v="B">B · upstream: one reply settles all</button></span
+      >
+      <span>Hover (click) a row to open its card.</span>
     </div>
-    <div class="label" id="listLabel">Channels</div>
-    <div class="list" id="rows"></div>
-    <div class="foot"><span class="title">Toy Box</span><span style="flex:1"></span><span title="Problems (fork)" style="font-weight:400;color:var(--muted-foreground)">⚠ 1</span></div>
-  </aside>
-  <main class="main"><div>
-    <p><b>Changes shown</b></p>
-    <p>Inbox icon in the header, dot amber when a request waits, blue when only unread messages; it replaces the old footer "Toy Box" link (fork's Problems indicator stays in the footer).<br>
-    A channel's blue dot = a message for you (mentions @user, or the lead's message that doesn't open with a mention). Agents talking among themselves no longer mark it.<br>
-    Hovering a channel (desktop only; phones open the channel) shows its inbox. Hovering a session shows it as an overlay you can write to.</p>
-  </div></main>
-</div>
-<div class="card" id="card"></div>
+    <div class="app">
+      <aside class="sidebar" id="sidebar">
+        <div class="head">
+          <div class="search">Search…</div>
+          <button class="icon" title="Inbox (2)" id="inboxBtn">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+              <path
+                d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+              />
+            </svg>
+            <span class="dot w"></span>
+          </button>
+          <button class="split" id="splitBtn">+ Channel ▾</button>
+        </div>
+        <div class="label" id="listLabel">Channels</div>
+        <div class="list" id="rows"></div>
+        <div class="foot">
+          <span class="title">Toy Box</span><span style="flex: 1"></span
+          ><span title="Problems (fork)" style="font-weight: 400; color: var(--muted-foreground)"
+            >⚠ 1</span
+          >
+        </div>
+      </aside>
+      <main class="main">
+        <div>
+          <p><b>Changes shown</b></p>
+          <p>
+            Inbox icon in the header, dot amber when a request waits, blue when only unread
+            messages; it replaces the old footer "Toy Box" link (fork's Problems indicator stays in
+            the footer).<br />
+            A channel's blue dot = a message for you (mentions @user, or the lead's message that
+            doesn't open with a mention). Agents talking among themselves no longer mark it.<br />
+            Hovering a channel (desktop only; phones open the channel) shows its inbox. Hovering a
+            session shows it as an overlay you can write to.
+          </p>
+        </div>
+      </main>
+    </div>
+    <div class="card" id="card"></div>
 
-<script>
-const channels = [
-  { id: "port", name: "Upstream ports", emoji: "🚢", bg: "#1e3a8a", sub: "Lead: needs you", status: "w",
-    inbox: [
-      { kind: "req", who: "Lead", time: "4m", text: "T-58 has 23 conflicts. Should the inbox keep answering each request on its own, as the fork does today?", replies: ["Keep the fork's way", "Take upstream's"] },
-      { kind: "req", who: "Lead", time: "2m", text: "I need the dogfood port started before the hand check.", action: "Start the dogfood server", code: "bun run dev --port 3207", replies: ["Done"] },
-      { kind: "msg", who: "Builder", time: "1m", text: "@user conflicts in channels/server/database.ts are resolved; tests are next." }
-    ] },
-  { id: "docs", name: "Docs refresh", emoji: "📚", bg: "#14532d", sub: "Lead: draft is ready for you", status: "u",
-    inbox: [ { kind: "msg", who: "Lead", time: "12m", text: "The README draft is ready for you to read: `docs/README.draft.md`." } ] },
-  { id: "relay", name: "Relay perf", emoji: "⚡", bg: "#713f12", sub: "Profiler is working…", status: "run", inbox: [] },
-  { id: "evals", name: "Asks evals", emoji: "🧪", bg: "#4c1d95", sub: "Tasks complete", status: "", inbox: [] }
-];
-const sessions = [
-  { id: "s1", name: "Fix terminal resize flicker", emoji: "💬", bg: "#334155", sub: "Copilot · done", status: "u" },
-  { id: "s2", name: "Add relay health check", emoji: "💬", bg: "#334155", sub: "Claude · working", status: "run" }
-];
-const agents = { Lead: ["★", "#b45309"], Builder: ["B", "#0e7490"] };
-let state = { mode: "full", list: "channels", variant: "A", open: null, draft: "" };
+    <script>
+      const channels = [
+        {
+          id: "port",
+          name: "Upstream ports",
+          emoji: "🚢",
+          bg: "#1e3a8a",
+          sub: "Lead: needs you",
+          status: "w",
+          inbox: [
+            {
+              kind: "req",
+              who: "Lead",
+              time: "4m",
+              text: "T-58 has 23 conflicts. Should the inbox keep answering each request on its own, as the fork does today?",
+              replies: ["Keep the fork's way", "Take upstream's"],
+            },
+            {
+              kind: "req",
+              who: "Lead",
+              time: "2m",
+              text: "I need the dogfood port started before the hand check.",
+              action: "Start the dogfood server",
+              code: "bun run dev --port 3207",
+              replies: ["Done"],
+            },
+            {
+              kind: "msg",
+              who: "Builder",
+              time: "1m",
+              text: "@user conflicts in channels/server/database.ts are resolved; tests are next.",
+            },
+          ],
+        },
+        {
+          id: "docs",
+          name: "Docs refresh",
+          emoji: "📚",
+          bg: "#14532d",
+          sub: "Lead: draft is ready for you",
+          status: "u",
+          inbox: [
+            {
+              kind: "msg",
+              who: "Lead",
+              time: "12m",
+              text: "The README draft is ready for you to read: `docs/README.draft.md`.",
+            },
+          ],
+        },
+        {
+          id: "relay",
+          name: "Relay perf",
+          emoji: "⚡",
+          bg: "#713f12",
+          sub: "Profiler is working…",
+          status: "run",
+          inbox: [],
+        },
+        {
+          id: "evals",
+          name: "Asks evals",
+          emoji: "🧪",
+          bg: "#4c1d95",
+          sub: "Tasks complete",
+          status: "",
+          inbox: [],
+        },
+      ];
+      const sessions = [
+        {
+          id: "s1",
+          name: "Fix terminal resize flicker",
+          emoji: "💬",
+          bg: "#334155",
+          sub: "Copilot · done",
+          status: "u",
+        },
+        {
+          id: "s2",
+          name: "Add relay health check",
+          emoji: "💬",
+          bg: "#334155",
+          sub: "Claude · working",
+          status: "run",
+        },
+      ];
+      const agents = { Lead: ["★", "#b45309"], Builder: ["B", "#0e7490"] };
+      let state = { mode: "full", list: "channels", variant: "A", open: null, draft: "" };
 
-function seg(id, key) {
-  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
-    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute("aria-pressed", x === b));
-    state[key] = b.dataset.v; state.open = null; render();
-  });
-}
-seg("mode", "mode"); seg("list", "list"); seg("variant", "variant");
+      function seg(id, key) {
+        document.querySelectorAll(`#${id} button`).forEach(
+          (b) =>
+            (b.onclick = () => {
+              document
+                .querySelectorAll(`#${id} button`)
+                .forEach((x) => x.setAttribute("aria-pressed", x === b));
+              state[key] = b.dataset.v;
+              state.open = null;
+              render();
+            }),
+        );
+      }
+      seg("mode", "mode");
+      seg("list", "list");
+      seg("variant", "variant");
 
-function mark(s) { return s === "run" ? '<span class="ring"></span>' : s ? `<span class="d ${s}"></span>` : ""; }
-function render() {
-  const sb = document.getElementById("sidebar");
-  sb.classList.toggle("rail", state.mode === "rail");
-  const items = state.list === "channels" ? channels : sessions;
-  document.getElementById("listLabel").textContent = state.list === "channels" ? "Channels" : "Sessions";
-  document.getElementById("splitBtn").textContent = state.mode === "rail" ? "+" : state.list === "channels" ? "+ Channel ▾" : "+ Session ▾";
-  document.getElementById("rows").innerHTML = items.map(c => `
+      function mark(s) {
+        return s === "run" ? '<span class="ring"></span>' : s ? `<span class="d ${s}"></span>` : "";
+      }
+      function render() {
+        const sb = document.getElementById("sidebar");
+        sb.classList.toggle("rail", state.mode === "rail");
+        const items = state.list === "channels" ? channels : sessions;
+        document.getElementById("listLabel").textContent =
+          state.list === "channels" ? "Channels" : "Sessions";
+        document.getElementById("splitBtn").textContent =
+          state.mode === "rail" ? "+" : state.list === "channels" ? "+ Channel ▾" : "+ Session ▾";
+        document.getElementById("rows").innerHTML = items
+          .map(
+            (c) => `
     <div class="row ${state.open === c.id ? "hot" : ""}" data-id="${c.id}">
       <div class="av" style="background:${c.bg}">${c.emoji}<span class="mini ${c.status === "run" ? "" : c.status}" style="${c.status && c.status !== "run" ? "" : "display:none"}"></span></div>
       <div class="grow"><div class="name">${c.name}</div><div class="sub">${c.sub}</div></div>
       <div class="marks">${mark(c.status)}</div>
-    </div>`).join("");
-  document.querySelectorAll(".row").forEach(r => r.onclick = (e) => { state.open = state.open === r.dataset.id ? null : r.dataset.id; state.draft = ""; render(); });
-  const card = document.getElementById("card");
-  if (!state.open) { card.classList.remove("open"); return; }
-  const row = document.querySelector(`.row[data-id="${state.open}"]`).getBoundingClientRect();
-  card.style.left = (row.right + 5) + "px"; card.style.top = Math.max(50, row.top - 8) + "px";
-  card.classList.add("open");
-  const ch = channels.find(c => c.id === state.open);
-  if (ch) renderInbox(card, ch); else renderSession(card, sessions.find(s => s.id === state.open));
-}
+    </div>`,
+          )
+          .join("");
+        document.querySelectorAll(".row").forEach(
+          (r) =>
+            (r.onclick = (e) => {
+              state.open = state.open === r.dataset.id ? null : r.dataset.id;
+              state.draft = "";
+              render();
+            }),
+        );
+        const card = document.getElementById("card");
+        if (!state.open) {
+          card.classList.remove("open");
+          return;
+        }
+        const row = document.querySelector(`.row[data-id="${state.open}"]`).getBoundingClientRect();
+        card.style.left = row.right + 5 + "px";
+        card.style.top = Math.max(50, row.top - 8) + "px";
+        card.classList.add("open");
+        const ch = channels.find((c) => c.id === state.open);
+        if (ch) renderInbox(card, ch);
+        else
+          renderSession(
+            card,
+            sessions.find((s) => s.id === state.open),
+          );
+      }
 
-function av(who) { const [t, bg] = agents[who] || ["?", "#444"]; return `<span class="sav" style="background:${bg}">${t}</span>`; }
-function renderInbox(card, ch) {
-  card.className = "card open";
-  const reqs = ch.inbox.filter(m => m.kind === "req");
-  const several = reqs.length > 1;
-  const A = state.variant === "A";
-  const body = ch.inbox.map((m, i) => {
-    const meta = `<div class="meta">${av(m.who)}<span class="who">${m.who}</span><button class="time" title="Show in channel">${m.time} ago</button></div>`;
-    if (m.kind === "msg") return `<div class="msg" data-read="${i}" title="Click to mark read">${meta}<div>${m.text}</div></div>`;
-    const appends = !A && several;
-    const chips = (m.replies || []).map(r => `<button class="chip" data-reply="${i}" data-label="${r}">${r}${appends ? '<span class="plus">+</span>' : ""}</button>`).join("");
-    const resolve = A ? `<button class="ghost" data-resolve="${i}">✓ Resolve</button>` : "";
-    const action = m.action ? `<div class="action">⏳ ${m.action}<code>${m.code}</code></div>` : "";
-    return `<div class="req">${meta}<div>${m.text}</div>${action}<div class="replies">${chips}${resolve}</div></div>`;
-  }).join("");
-  const caught = ch.inbox.length === 0 && ch.hadMessages;
-  card.innerHTML = `
+      function av(who) {
+        const [t, bg] = agents[who] || ["?", "#444"];
+        return `<span class="sav" style="background:${bg}">${t}</span>`;
+      }
+      function renderInbox(card, ch) {
+        card.className = "card open";
+        const reqs = ch.inbox.filter((m) => m.kind === "req");
+        const several = reqs.length > 1;
+        const A = state.variant === "A";
+        const body = ch.inbox
+          .map((m, i) => {
+            const meta = `<div class="meta">${av(m.who)}<span class="who">${m.who}</span><button class="time" title="Show in channel">${m.time} ago</button></div>`;
+            if (m.kind === "msg")
+              return `<div class="msg" data-read="${i}" title="Click to mark read">${meta}<div>${m.text}</div></div>`;
+            const appends = !A && several;
+            const chips = (m.replies || [])
+              .map(
+                (r) =>
+                  `<button class="chip" data-reply="${i}" data-label="${r}">${r}${appends ? '<span class="plus">+</span>' : ""}</button>`,
+              )
+              .join("");
+            const resolve = A ? `<button class="ghost" data-resolve="${i}">✓ Resolve</button>` : "";
+            const action = m.action
+              ? `<div class="action">⏳ ${m.action}<code>${m.code}</code></div>`
+              : "";
+            return `<div class="req">${meta}<div>${m.text}</div>${action}<div class="replies">${chips}${resolve}</div></div>`;
+          })
+          .join("");
+        const caught = ch.inbox.length === 0 && ch.hadMessages;
+        card.innerHTML = `
     <div class="msgs">${body}${caught ? '<div class="done">✓ You’re caught up</div>' : ""}</div>
     <div class="composer"><div class="ta ${state.draft ? "has" : ""}" id="ta">${state.draft || `Message ${ch.name}… (@ to mention)`}</div>
       <div class="tools"><span>📎 · @</span><button class="send" id="send">Send</button></div></div>
-    <div class="note">${A
-      ? "A: each request keeps its own replies and Resolve; a chip answers just that request (fork: answersRequestSequence). The fork's action block stays. Typing a message answers the newest request."
-      : "B: upstream. With several open requests a chip adds its text to the draft (+); any message you send settles all of them. No Resolve; the fork's per-request answer and action block go."}</div>`;
-  card.querySelectorAll("[data-reply]").forEach(b => b.onclick = () => {
-    const i = +b.dataset.reply;
-    if (!A && several) { state.draft = (state.draft ? state.draft + "\n" : "") + b.dataset.label; return render(); }
-    if (A) ch.inbox.splice(i, 1); else ch.inbox = ch.inbox.filter(m => m.kind !== "req");
-    ch.hadMessages = true; settle(ch);
-  });
-  card.querySelectorAll("[data-resolve]").forEach(b => b.onclick = () => { ch.inbox.splice(+b.dataset.resolve, 1); ch.hadMessages = true; settle(ch); });
-  card.querySelectorAll("[data-read]").forEach(b => b.onclick = () => { ch.inbox.splice(+b.dataset.read, 1); ch.hadMessages = true; settle(ch); });
-  card.querySelector("#ta").onclick = () => { if (!state.draft) { state.draft = "Thanks, carry on."; render(); } };
-  card.querySelector("#send").onclick = () => {
-    if (!state.draft) return;
-    if (A) { const last = ch.inbox.map(m => m.kind).lastIndexOf("req"); if (last >= 0) ch.inbox.splice(last, 1); }
-    else ch.inbox = ch.inbox.filter(m => m.kind !== "req");
-    state.draft = ""; ch.hadMessages = true; settle(ch);
-  };
-}
-function settle(ch) {
-  ch.status = ch.inbox.some(m => m.kind === "req") ? "w" : ch.inbox.length ? "u" : "";
-  const anyW = channels.some(c => c.status === "w"), anyU = channels.some(c => c.status === "u");
-  const dot = document.querySelector("#inboxBtn .dot");
-  dot.className = "dot " + (anyW ? "w" : anyU ? "u" : ""); dot.style.display = anyW || anyU ? "" : "none";
-  render();
-  if (!ch.inbox.length) setTimeout(() => { if (state.open === ch.id && !state.draft) { state.open = null; render(); } }, 3000);
-}
-function renderSession(card, s) {
-  card.className = "card open session-card";
-  card.innerHTML = `<div class="meta"><span class="who">${s.name}</span><span class="time">${s.sub}</span></div>
+    <div class="note">${
+      A
+        ? "A: each request keeps its own replies and Resolve; a chip answers just that request (fork: answersRequestSequence). The fork's action block stays. Typing a message answers the newest request."
+        : "B: upstream. With several open requests a chip adds its text to the draft (+); any message you send settles all of them. No Resolve; the fork's per-request answer and action block go."
+    }</div>`;
+        card.querySelectorAll("[data-reply]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              const i = +b.dataset.reply;
+              if (!A && several) {
+                state.draft = (state.draft ? state.draft + "\n" : "") + b.dataset.label;
+                return render();
+              }
+              if (A) ch.inbox.splice(i, 1);
+              else ch.inbox = ch.inbox.filter((m) => m.kind !== "req");
+              ch.hadMessages = true;
+              settle(ch);
+            }),
+        );
+        card.querySelectorAll("[data-resolve]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              ch.inbox.splice(+b.dataset.resolve, 1);
+              ch.hadMessages = true;
+              settle(ch);
+            }),
+        );
+        card.querySelectorAll("[data-read]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              ch.inbox.splice(+b.dataset.read, 1);
+              ch.hadMessages = true;
+              settle(ch);
+            }),
+        );
+        card.querySelector("#ta").onclick = () => {
+          if (!state.draft) {
+            state.draft = "Thanks, carry on.";
+            render();
+          }
+        };
+        card.querySelector("#send").onclick = () => {
+          if (!state.draft) return;
+          if (A) {
+            const last = ch.inbox.map((m) => m.kind).lastIndexOf("req");
+            if (last >= 0) ch.inbox.splice(last, 1);
+          } else ch.inbox = ch.inbox.filter((m) => m.kind !== "req");
+          state.draft = "";
+          ch.hadMessages = true;
+          settle(ch);
+        };
+      }
+      function settle(ch) {
+        ch.status = ch.inbox.some((m) => m.kind === "req") ? "w" : ch.inbox.length ? "u" : "";
+        const anyW = channels.some((c) => c.status === "w"),
+          anyU = channels.some((c) => c.status === "u");
+        const dot = document.querySelector("#inboxBtn .dot");
+        dot.className = "dot " + (anyW ? "w" : anyU ? "u" : "");
+        dot.style.display = anyW || anyU ? "" : "none";
+        render();
+        if (!ch.inbox.length)
+          setTimeout(() => {
+            if (state.open === ch.id && !state.draft) {
+              state.open = null;
+              render();
+            }
+          }, 3000);
+      }
+      function renderSession(card, s) {
+        card.className = "card open session-card";
+        card.innerHTML = `<div class="meta"><span class="who">${s.name}</span><span class="time">${s.sub}</span></div>
     <div class="transcript"><div class="bubble-user">Fix the flicker when the terminal resizes.</div>
     <div>Done: the resize is now debounced to the next animation frame, and the scrollback no longer jumps. Tests pass.</div></div>
     <div class="composer"><div class="ta">Reply to this session…</div><div class="tools"><span>Model · 📎</span><button class="send">Send</button></div></div>
     <div class="note">Hovering a session (or a channel member in its pane) shows it as an overlay you can write to, without opening it; showing it reads it. Desktop only.</div>`;
-}
-render();
-</script>
-</body>
+      }
+      render();
+    </script>
+  </body>
 </html>

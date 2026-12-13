@@ -136,7 +136,7 @@ const grown = (state: ChannelState) => {
 
 export default {
   name: "channel-lead",
-  revision: 6,
+  revision: 7,
   adapter,
   cap: 45,
   fixture,

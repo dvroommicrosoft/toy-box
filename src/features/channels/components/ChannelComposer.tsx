@@ -3,101 +3,100 @@ import { RequestAction } from "@channels/components/RequestAction";
 import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui/preview-card";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
-import { useImperativeHandle, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletionMenu";
 import { agentCompletionSource } from "@channels/components/agents/agentCompletionSource";
+import { RequestReplies } from "@channels/components/RequestReplies";
 import {
   agentHandleFromName,
   CHANNEL_ATTACHMENTS,
-  channelArtifactsNewestFirst,
   channelAudienceLabel,
-  channelTasksDiff,
   resolveChannelAudience,
   type ChannelAgent,
+  type ChannelCatalogEntry,
   type ChannelConversationMessage,
-  type ChannelState,
+  type ChannelLead,
+  type ChannelMember,
   type PostChannelMessageInput,
 } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
-import { useRevealFile } from "@files/useRevealFile";
-import { ComposerTray } from "@sessions/components/outputs/ComposerTray";
-import { ChannelQuote } from "./ChannelQuote";
-import { RequestReplies } from "@channels/components/RequestReplies";
 import { useSavedDraft } from "@workspace/hooks/useSavedDraft";
 import { Composer, ComposerSendButton } from "@/shared/composers/Composer";
-import { useComposerDraft } from "@/shared/composers/useComposerDraft";
+import { useComposerDraft, type ComposerMessage } from "@/shared/composers/useComposerDraft";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
-import { ChannelBookmarks } from "./ChannelBookmarks";
-import { useChannelPane } from "./ChannelPaneContext";
-import { useChannelTaskItems, TaskDiff } from "./channelTaskItems";
-import { WorkspacePreview } from "@sessions/components/outputs/WorkspacePreview";
 
-/** Starts a message from elsewhere in the pane, continuing whatever draft exists. */
+/** A message the composer delivers, which may answer a request or quote another message. */
+export type ChannelComposerMessage = ComposerMessage &
+  Pick<PostChannelMessageInput, "answersRequestSequence" | "replyToSequence">;
+
+/** Starts a message from elsewhere, continuing whatever draft exists. */
 export type ChannelComposerHandle = {
-  /** Quotes a message in the draft, answering it while it's an open request. */
-  reply: (message: ChannelConversationMessage) => void;
+  /** Addresses the draft to an agent by mentioning it first, or just focuses it without one. */
+  reply: (agent?: ChannelAgent) => void;
   /** Begins a mention, so its menu can address or add an agent. */
   mention: () => void;
   /** Answers a request without touching the draft; a failure shows in the composer. */
   answer: (sequence: number, content: string) => void;
 };
 
+/** Writes to a Channel from anywhere: its pane, its sidebar row, or the Inbox. Every host shares
+ *  the Channel's saved draft and reads its open requests from the catalog. */
 export function ChannelComposer({
-  channelId,
-  state,
+  channel,
+  agents: { lead, members },
   handleRef,
+  autoFocus,
+  tray,
+  alerts,
+  answering = false,
+  onShowRequest,
+  onIdle,
   onSubmit,
-  onShowMessage,
-  onLoadPrevious,
 }: {
-  channelId: string;
-  state?: ChannelState;
+  channel: Pick<ChannelCatalogEntry, "id" | "name" | "inbox">;
+  /** The pane's full roster, or the catalog's identities, which can't be edited from the menu. */
+  agents: { lead: ChannelLead; members: readonly (ChannelMember | ChannelAgent)[] };
   handleRef: RefObject<ChannelComposerHandle | null>;
-  onSubmit: (
-    message: Pick<
-      PostChannelMessageInput,
-      "content" | "attachments" | "answersRequestSequence" | "replyToSequence"
-    >,
-  ) => Promise<unknown>;
-  /** Shows a message in the transcript, loading older history through it first when needed. */
-  onShowMessage: (sequence: number) => void;
-  onLoadPrevious: (throughSequence: number) => void;
+  autoFocus?: boolean;
+  tray?: ReactNode;
+  /** The host's own notices beside the audience, such as an agent that couldn't run. */
+  alerts?: ReactNode;
+  /** Whether the draft answers a request, which reaches the lead without a mention. */
+  answering?: boolean;
+  /** Shows the request in the pane's transcript, from an "Input needed" chip that only a pane has,
+   *  since an inbox shows its requests above the composer. */
+  onShowRequest?: (sequence: number) => void;
+  /** A caught-up inbox dismisses after three seconds with no text or files in the composer. */
+  onIdle?: () => void;
+  onSubmit: (message: ChannelComposerMessage) => Promise<unknown>;
 }) {
-  const openArtifact = useRevealFile();
-  const channel = state?.channel;
-  const diff = channelTasksDiff(channel?.tasks ?? []);
-  const requests = state?.requests ?? [];
-  const needsReply = channel ? channel.requestSequence !== null : false;
-  const [replyingTo, setReplyingTo] = useState<number>();
-  const { lead, members, agents, bookmarks, presence, agent } = useChannelPane();
-  // A reply answers its request while it's open, and otherwise only quotes it.
-  const answering =
-    replyingTo !== undefined && requests.some(({ sequence }) => sequence === replyingTo);
-  const artifacts = channelArtifactsNewestFirst(state?.artifacts ?? []).map(
-    ({ file, title, sharedAt }) => ({ file, label: title, time: Date.parse(sharedAt) }),
-  );
+  const requests = channel.inbox.filter(({ request }) => request);
   const draft = useComposerDraft({
-    ...useSavedDraft(`channel:${channelId}`),
-    onSend: async (message) => {
-      await onSubmit({
-        ...message,
-        ...(replyingTo === undefined
-          ? {}
-          : answering
-            ? { answersRequestSequence: replyingTo }
-            : { replyToSequence: replyingTo }),
-      });
-      setReplyingTo(undefined);
-    },
-    disabled: !state,
+    ...useSavedDraft(`channel:${channel.id}`),
+    onSend: onSubmit,
+    autoFocus,
     attachments: CHANNEL_ATTACHMENTS,
   });
+  const idle = !!onIdle && !draft.canSubmit && !draft.attachments.pendingCount;
+  const dismiss = useEffectEvent(() => onIdle?.());
+  useEffect(() => {
+    if (!idle) return;
+    const timer = setTimeout(dismiss, 3000);
+    return () => clearTimeout(timer);
+  }, [idle]);
   const answer = (sequence: number, content: string) =>
     void draft.track(onSubmit({ content, answersRequestSequence: sequence }));
+
   const createMember = useMutation(channelMutations.createMember());
   // Delivery resolves the same audience, so this is exactly who the message will wake.
   const audience = resolveChannelAudience({
@@ -109,14 +108,9 @@ export function ChannelComposer({
   });
 
   useImperativeHandle(handleRef, () => ({
-    reply: (message) => {
-      setReplyingTo(message.sequence);
-      // An answer reaches the lead already; any other reply wakes its sender by mentioning it.
-      const isOpenRequest = requests.some(({ sequence }) => sequence === message.sequence);
-      if (!isOpenRequest && message.sender.type === "agent") {
-        const mention = `@${agentHandleFromName(agent(message.sender.agentId).name)} `;
-        if (!draft.value.startsWith(mention)) draft.setValue(`${mention}${draft.value}`);
-      }
+    reply: (agent) => {
+      const mention = agent && `@${agentHandleFromName(agent.name)} `;
+      if (mention && !draft.value.startsWith(mention)) draft.setValue(`${mention}${draft.value}`);
       draft.focus();
     },
     mention: () => {
@@ -127,89 +121,41 @@ export function ChannelComposer({
     answer,
   }));
 
-  const checklist = useChannelTaskItems({
-    tasks: channel?.tasks ?? [],
-    owners: agents,
-    artifacts: state?.artifacts ?? [],
-    onArtifactOpen: ({ file }) => openArtifact(file),
-    closeOnArtifactOpen: true,
-  });
-
   return (
     <Composer
       draft={draft}
-      tray={
-        <>
-          {replyingTo !== undefined && (
-            <ChannelQuote
-              sequence={replyingTo}
-              onClear={() => setReplyingTo(undefined)}
-              className="mx-2 mt-2 w-[calc(100%-1rem)]"
-            />
-          )}
-          <ComposerTray
-            artifacts={artifacts}
-            checklist={checklist}
-            artifactTimeLabel="Shared"
-            checklistLabel="Tasks"
-            checklistHeaderDetail={diff && <TaskDiff diff={diff} />}
-            leadingOutput={
-              state &&
-              bookmarks.length > 0 && (
-                <ChannelBookmarks
-                  messages={state.messages}
-                  onShow={onShowMessage}
-                  onLoad={onLoadPrevious}
-                />
-              )
-            }
-            extraOutput={channel?.preview && <WorkspacePreview preview={channel.preview} />}
-            onOpenArtifact={openArtifact}
-          />
-        </>
-      }
+      tray={tray}
       completions={{
         sources: [
           agentCompletionSource({
             lead,
             members,
-            createMember: (name) => createMember.mutateAsync({ channelId, name }),
+            createMember: (name) => createMember.mutateAsync({ channelId: channel.id, name }),
           }),
         ],
         menu: (completions) => <AgentCompletionMenu completions={completions} />,
       }}
       controls={
         <>
-          <ChannelAudience audience={audience} agentCount={agents.length} />
-          {agents.map((agent) => {
-            const status = presence[agent.id];
-            return (
-              status?.state === "error" && (
-                <AgentFailed
-                  key={agent.id}
-                  channelId={channelId}
-                  agent={agent}
-                  reason={status.text}
-                />
-              )
-            );
-          })}
-          {requests.map((request) => (
-            <InputNeeded
-              key={request.sequence}
-              request={request}
-              onShow={() => onShowMessage(request.sequence)}
-              onAnswer={(content) => answer(request.sequence, content)}
-            />
-          ))}
+          <ChannelAudience audience={audience} agentCount={members.length + 1} />
+          {alerts}
+          {onShowRequest &&
+            requests.map((request) => (
+              <InputNeeded
+                key={request.sequence}
+                request={request}
+                onShow={() => onShowRequest(request.sequence)}
+                onAnswer={(content) => answer(request.sequence, content)}
+              />
+            ))}
         </>
       }
       actions={<ComposerSendButton draft={draft} label="Send message" />}
       label="Channel message"
       placeholder={
-        needsReply
+        requests.length > 0
           ? `Reply to ${lead.name}, or @mention an agent`
-          : `Message ${channel ? `#${channel.name}` : "the channel"}, or @mention an agent`
+          : `Message #${channel.name}, or @mention an agent`
       }
     />
   );
@@ -237,7 +183,7 @@ function ChannelAudience({
             aria-label={summary}
             className={cn(
               "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-muted px-2 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              audience.length === 0 && "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+              audience.length === 0 && "bg-waiting/4 text-waiting dark:bg-waiting/10",
             )}
           />
         }
@@ -265,7 +211,7 @@ function ChannelAudience({
 
 /** An agent whose last wake or turn failed, which stays until it next runs. Its messages stay
  *  unread, so a retry that starts it delivers them all. */
-function AgentFailed({
+export function AgentFailed({
   channelId,
   agent,
   reason,

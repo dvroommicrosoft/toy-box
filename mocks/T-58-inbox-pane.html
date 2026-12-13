@@ -1,134 +1,450 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T-58 mock: Inbox pane with per-channel tabs</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0); --muted: oklch(0.269 0 0); --muted-foreground: oklch(0.708 0 0);
-    --border: oklch(0.3 0 0); --accent: #facc15;
-    --unread: oklch(0.707 0.165 254.624); --waiting: #f59e0b;
-    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #0b0b0b; color: var(--foreground); }
-  button { font: inherit; color: inherit; }
-  .bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted-foreground); flex-wrap: wrap; }
-  .bar b { color: var(--foreground); }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .seg button { background: none; border: 0; padding: 4px 10px; cursor: pointer; color: var(--muted-foreground); }
-  .seg button[aria-pressed=true] { background: var(--muted); color: var(--foreground); }
-  .frame { margin: 16px auto; background: var(--background); border: 1px solid var(--border); border-radius: 10px; height: calc(100vh - 90px); overflow: auto; transition: width .2s; }
-  .frame.desktop { width: min(960px, 96vw); } .frame.mobile { width: 390px; }
-  .pane { display: flex; justify-content: center; padding: 48px 16px 24px; }
-  .col { width: 100%; max-width: 42rem; }
-  .bots { height: 80px; display: grid; place-items: center; font-size: 34px; opacity: .8; }
-  header { display: flex; align-items: center; gap: 8px; padding: 0 4px; margin-bottom: 8px; }
-  h2 { flex: 1; min-width: 8rem; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 500; margin: 0; white-space: nowrap; overflow: hidden; }
-  h2 .ch { font-weight: 400; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; }
-  .tabs { display: flex; gap: 4px; padding: 2px; overflow-x: auto; max-width: 60%; }
-  .tab { position: relative; width: 32px; height: 32px; flex: none; border: 0; border-radius: 6px; background: none; cursor: pointer; display: grid; place-items: center; color: var(--muted-foreground); }
-  .tab:hover, .tab[aria-pressed=true] { background: var(--muted); color: var(--foreground); }
-  .tab .av { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
-  .tab .dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--background); }
-  .w { background: var(--waiting); } .u { background: var(--unread); }
-  .composer { border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; background: var(--card); margin-bottom: 10px; }
-  .composer .ta { min-height: 44px; color: var(--muted-foreground); }
-  .composer .tools { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted-foreground); margin-top: 6px; }
-  .composer .tools .sp { flex: 1; }
-  .btn { border: 1px solid var(--border); border-radius: 8px; padding: 3px 10px; background: var(--background); cursor: pointer; }
-  .btn.primary { background: var(--foreground); color: var(--background); border-color: transparent; }
-  .entry { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
-  .entry:hover { background: var(--muted); }
-  .entry .t { flex: 1; min-width: 0; }
-  .entry .t div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .entry .s { font-size: 12px; color: var(--muted-foreground); }
-  .d { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted-foreground); border-top-color: transparent; flex: none; }
-  .box { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 8px 12px 12px; }
-  .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 4px; }
-  .meta .who { font-weight: 600; } .meta .time { margin-left: auto; color: var(--muted-foreground); }
-  .sav { width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; }
-  .req { margin: 6px 0; border: 1px solid color-mix(in srgb, var(--waiting) 40%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 10%, transparent); background: color-mix(in srgb, var(--muted) 50%, transparent); border-radius: 12px; padding: 10px 14px; }
-  .replies { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .chip { border: 1px solid var(--border); background: var(--background); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
-  .mobile .chip { min-height: 40px; }
-  .ghost { border: 0; background: none; color: var(--muted-foreground); cursor: pointer; font-size: 13px; }
-  .msg { position: relative; padding: 6px 6px 6px 16px; border-radius: 6px; margin: 4px 0; }
-  .msg::before { content: ""; position: absolute; left: 4px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: var(--unread); }
-  .icomp { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; background: var(--background); margin-top: 8px; color: var(--muted-foreground); min-height: 56px; }
-  .note { font-size: 12px; color: var(--muted-foreground); margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 8px; }
-</style>
-</head>
-<body>
-<div class="bar">
-  <b>T-58 · Inbox pane</b>
-  <span>Width:</span>
-  <span class="seg" id="width"><button aria-pressed="true" data-v="desktop">Desktop</button><button aria-pressed="false" data-v="mobile">Mobile 390px</button></span>
-  <span>Channels needing you:</span>
-  <span class="seg" id="count"><button aria-pressed="true" data-v="2">Two</button><button aria-pressed="false" data-v="0">None (tabs hide)</button></span>
-  <span>Click a tab to switch.</span>
-</div>
-<div class="frame desktop" id="frame"><div class="pane"><div class="col">
-  <div class="bots">🤖 🚀 🤖</div>
-  <header>
-    <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox <span class="ch" id="chname"></span></h2>
-    <div class="tabs" id="tabs" role="group" aria-label="Inbox"></div>
-  </header>
-  <div id="body"></div>
-  <div class="note" id="note"></div>
-</div></div></div>
-<script>
-const channels = [
-  { id: "port", name: "Upstream ports", emoji: "🚢", bg: "#1e3a8a", status: "w" },
-  { id: "docs", name: "Docs refresh", emoji: "📚", bg: "#14532d", status: "u" }
-];
-let state = { width: "desktop", count: "2", tab: "port" };
-function seg(id, key) {
-  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
-    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute("aria-pressed", x === b));
-    state[key] = b.dataset.v; if (key === "count") state.tab = b.dataset.v === "0" ? "tasks" : "port"; render();
-  });
-}
-seg("width", "width"); seg("count", "count");
-const tasksBody = `
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>T-58 mock: Inbox pane with per-channel tabs</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --background: oklch(0.145 0 0);
+        --foreground: oklch(0.985 0 0);
+        --card: oklch(0.205 0 0);
+        --muted: oklch(0.269 0 0);
+        --muted-foreground: oklch(0.708 0 0);
+        --border: oklch(0.3 0 0);
+        --accent: #facc15;
+        --unread: oklch(0.707 0.165 254.624);
+        --waiting: #f59e0b;
+        font:
+          14px/1.45 ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0b0b0b;
+        color: var(--foreground);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--muted-foreground);
+        flex-wrap: wrap;
+      }
+      .bar b {
+        color: var(--foreground);
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .seg button {
+        background: none;
+        border: 0;
+        padding: 4px 10px;
+        cursor: pointer;
+        color: var(--muted-foreground);
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--muted);
+        color: var(--foreground);
+      }
+      .frame {
+        margin: 16px auto;
+        background: var(--background);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        height: calc(100vh - 90px);
+        overflow: auto;
+        transition: width 0.2s;
+      }
+      .frame.desktop {
+        width: min(960px, 96vw);
+      }
+      .frame.mobile {
+        width: 390px;
+      }
+      .pane {
+        display: flex;
+        justify-content: center;
+        padding: 48px 16px 24px;
+      }
+      .col {
+        width: 100%;
+        max-width: 42rem;
+      }
+      .bots {
+        height: 80px;
+        display: grid;
+        place-items: center;
+        font-size: 34px;
+        opacity: 0.8;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 4px;
+        margin-bottom: 8px;
+      }
+      h2 {
+        flex: 1;
+        min-width: 8rem;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 14px;
+        font-weight: 500;
+        margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      h2 .ch {
+        font-weight: 400;
+        color: var(--muted-foreground);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 2px;
+        overflow-x: auto;
+        max-width: 60%;
+      }
+      .tab {
+        position: relative;
+        width: 32px;
+        height: 32px;
+        flex: none;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        color: var(--muted-foreground);
+      }
+      .tab:hover,
+      .tab[aria-pressed="true"] {
+        background: var(--muted);
+        color: var(--foreground);
+      }
+      .tab .av {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+        font-size: 13px;
+      }
+      .tab .dot {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--background);
+      }
+      .w {
+        background: var(--waiting);
+      }
+      .u {
+        background: var(--unread);
+      }
+      .composer {
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 10px 12px;
+        background: var(--card);
+        margin-bottom: 10px;
+      }
+      .composer .ta {
+        min-height: 44px;
+        color: var(--muted-foreground);
+      }
+      .composer .tools {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--muted-foreground);
+        margin-top: 6px;
+      }
+      .composer .tools .sp {
+        flex: 1;
+      }
+      .btn {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 3px 10px;
+        background: var(--background);
+        cursor: pointer;
+      }
+      .btn.primary {
+        background: var(--foreground);
+        color: var(--background);
+        border-color: transparent;
+      }
+      .entry {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 8px 10px;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .entry:hover {
+        background: var(--muted);
+      }
+      .entry .t {
+        flex: 1;
+        min-width: 0;
+      }
+      .entry .t div:first-child {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .entry .s {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .d {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .ring {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        border: 2px solid var(--muted-foreground);
+        border-top-color: transparent;
+        flex: none;
+      }
+      .box {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+        padding: 8px 12px 12px;
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        margin-bottom: 4px;
+      }
+      .meta .who {
+        font-weight: 600;
+      }
+      .meta .time {
+        margin-left: auto;
+        color: var(--muted-foreground);
+      }
+      .sav {
+        width: 16px;
+        height: 16px;
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+        font-size: 10px;
+      }
+      .req {
+        margin: 6px 0;
+        border: 1px solid color-mix(in srgb, var(--waiting) 40%, transparent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 10%, transparent);
+        background: color-mix(in srgb, var(--muted) 50%, transparent);
+        border-radius: 12px;
+        padding: 10px 14px;
+      }
+      .replies {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .chip {
+        border: 1px solid var(--border);
+        background: var(--background);
+        border-radius: 8px;
+        padding: 4px 10px;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .mobile .chip {
+        min-height: 40px;
+      }
+      .ghost {
+        border: 0;
+        background: none;
+        color: var(--muted-foreground);
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .msg {
+        position: relative;
+        padding: 6px 6px 6px 16px;
+        border-radius: 6px;
+        margin: 4px 0;
+      }
+      .msg::before {
+        content: "";
+        position: absolute;
+        left: 4px;
+        top: 12px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--unread);
+      }
+      .icomp {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 8px 10px;
+        background: var(--background);
+        margin-top: 8px;
+        color: var(--muted-foreground);
+        min-height: 56px;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--muted-foreground);
+        margin-top: 14px;
+        border-top: 1px dashed var(--border);
+        padding-top: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <b>T-58 · Inbox pane</b>
+      <span>Width:</span>
+      <span class="seg" id="width"
+        ><button aria-pressed="true" data-v="desktop">Desktop</button
+        ><button aria-pressed="false" data-v="mobile">Mobile 390px</button></span
+      >
+      <span>Channels needing you:</span>
+      <span class="seg" id="count"
+        ><button aria-pressed="true" data-v="2">Two</button
+        ><button aria-pressed="false" data-v="0">None (tabs hide)</button></span
+      >
+      <span>Click a tab to switch.</span>
+    </div>
+    <div class="frame desktop" id="frame">
+      <div class="pane">
+        <div class="col">
+          <div class="bots">🤖 🚀 🤖</div>
+          <header>
+            <h2>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+                <path
+                  d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+                /></svg
+              >Inbox <span class="ch" id="chname"></span>
+            </h2>
+            <div class="tabs" id="tabs" role="group" aria-label="Inbox"></div>
+          </header>
+          <div id="body"></div>
+          <div class="note" id="note"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const channels = [
+        { id: "port", name: "Upstream ports", emoji: "🚢", bg: "#1e3a8a", status: "w" },
+        { id: "docs", name: "Docs refresh", emoji: "📚", bg: "#14532d", status: "u" },
+      ];
+      let state = { width: "desktop", count: "2", tab: "port" };
+      function seg(id, key) {
+        document.querySelectorAll(`#${id} button`).forEach(
+          (b) =>
+            (b.onclick = () => {
+              document
+                .querySelectorAll(`#${id} button`)
+                .forEach((x) => x.setAttribute("aria-pressed", x === b));
+              state[key] = b.dataset.v;
+              if (key === "count") state.tab = b.dataset.v === "0" ? "tasks" : "port";
+              render();
+            }),
+        );
+      }
+      seg("width", "width");
+      seg("count", "count");
+      const tasksBody = `
   <div class="composer"><div class="ta">Describe a task to run, or a message to start a session…</div>
     <div class="tools"><span>~/toybox ▾</span><span>Worktree ☐</span><span>Model ▾</span><span class="sp"></span><button class="btn">Send</button><button class="btn primary">Run</button></div></div>
   <div class="entry"><span class="d w"></span><div class="t"><div>Triage new GitHub issues</div><div class="s">Automation · waiting for you</div></div></div>
   <div class="entry"><span class="ring"></span><div class="t"><div>Summarize the relay benchmark results</div><div class="s">Task · running</div></div></div>
   <div class="entry"><span class="d u"></span><div class="t"><div>Clip: "Bun 1.3 release notes"</div><div class="s">Task · done 20m ago</div></div></div>`;
-const inboxes = {
-  port: `<div class="box">
+      const inboxes = {
+        port: `<div class="box">
     <div class="req"><div class="meta"><span class="sav" style="background:#b45309">★</span><span class="who">Lead</span><span class="time">4m ago</span></div>
       <div>T-58 has 23 conflicts. Should the inbox keep answering each request on its own, as the fork does today?</div>
       <div class="replies"><button class="chip">Keep the fork's way</button><button class="chip">Take upstream's</button><button class="ghost">✓ Resolve</button></div></div>
     <div class="msg"><div class="meta"><span class="sav" style="background:#0e7490">B</span><span class="who">Builder</span><span class="time">1m ago</span></div>
       <div>@user conflicts in channels/server/database.ts are resolved; tests are next.</div></div>
     <div class="icomp">Message Upstream ports…</div></div>`,
-  docs: `<div class="box">
+        docs: `<div class="box">
     <div class="msg"><div class="meta"><span class="sav" style="background:#b45309">★</span><span class="who">Lead</span><span class="time">12m ago</span></div>
       <div>The README draft is ready for you to read: <code>docs/README.draft.md</code>.</div></div>
-    <div class="icomp">Message Docs refresh…</div></div>`
-};
-function render() {
-  document.getElementById("frame").className = "frame " + state.width;
-  const list = state.count === "0" ? [] : channels;
-  const tabs = list.length ? [{ id: "tasks", name: "Tasks" }, ...list] : [];
-  document.getElementById("tabs").innerHTML = tabs.map(t => `<button class="tab" title="${t.name}" aria-pressed="${state.tab === t.id}" data-id="${t.id}">
+    <div class="icomp">Message Docs refresh…</div></div>`,
+      };
+      function render() {
+        document.getElementById("frame").className = "frame " + state.width;
+        const list = state.count === "0" ? [] : channels;
+        const tabs = list.length ? [{ id: "tasks", name: "Tasks" }, ...list] : [];
+        document.getElementById("tabs").innerHTML = tabs
+          .map(
+            (
+              t,
+            ) => `<button class="tab" title="${t.name}" aria-pressed="${state.tab === t.id}" data-id="${t.id}">
       ${t.id === "tasks" ? "☑" : `<span class="av" style="background:${t.bg}">${t.emoji}</span>`}
-      ${t.status ? `<span class="dot ${t.status}"></span>` : ""}</button>`).join("");
-  document.querySelectorAll(".tab").forEach(b => b.onclick = () => { state.tab = b.dataset.id; render(); });
-  const ch = list.find(c => c.id === state.tab);
-  document.getElementById("chname").textContent = ch ? "· " + ch.name : "";
-  document.getElementById("body").innerHTML = ch ? inboxes[ch.id] : tasksBody;
-  document.getElementById("note").innerHTML = ch
-    ? "A channel tab shows the same inbox its sidebar hover card shows (request style follows the A/B pick in the sidebar mock), answered in place. Once you're caught up and the composer is idle for 3 s, the tab lets go and the Inbox moves to the next one with something in it. On phones (no hover) this is where channel inboxes live."
-    : "Tasks is always first and the only tab when no channel needs you, so the strip hides. The Inbox opens on the first channel tab with something in it, otherwise on Tasks. The sidebar header's Inbox icon dot counts this same list.";
-}
-render();
-</script>
-</body>
+      ${t.status ? `<span class="dot ${t.status}"></span>` : ""}</button>`,
+          )
+          .join("");
+        document.querySelectorAll(".tab").forEach(
+          (b) =>
+            (b.onclick = () => {
+              state.tab = b.dataset.id;
+              render();
+            }),
+        );
+        const ch = list.find((c) => c.id === state.tab);
+        document.getElementById("chname").textContent = ch ? "· " + ch.name : "";
+        document.getElementById("body").innerHTML = ch ? inboxes[ch.id] : tasksBody;
+        document.getElementById("note").innerHTML = ch
+          ? "A channel tab shows the same inbox its sidebar hover card shows (request style follows the A/B pick in the sidebar mock), answered in place. Once you're caught up and the composer is idle for 3 s, the tab lets go and the Inbox moves to the next one with something in it. On phones (no hover) this is where channel inboxes live."
+          : "Tasks is always first and the only tab when no channel needs you, so the strip hides. The Inbox opens on the first channel tab with something in it, otherwise on Tasks. The sidebar header's Inbox icon dot counts this same list.";
+      }
+      render();
+    </script>
+  </body>
 </html>

@@ -3,6 +3,7 @@ import type {
   Channel,
   ChannelAgentStatus,
   ChannelCatalogEntry,
+  ChannelConversationMessage,
   ChannelMember,
   ChannelMessage,
   ChannelActor,
@@ -41,6 +42,7 @@ import type { SessionCompletion, SessionMessage } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
 import { getStateDatabase } from "@/server/database";
 import { NotFoundError, RefusalError } from "@/shared/server/http";
+import { sharedMap } from "@/shared/server/processState";
 import { broadcast } from "@workspace/server/events";
 import { deleteSavedDraft, persistDraft } from "@workspace/server/state/drafts";
 import { readSession } from "@sessions/server/state/sessions";
@@ -207,7 +209,7 @@ export async function createChannel(input: CreateChannelInput): Promise<ChannelC
     message: { content: LEAD_FIRST_MESSAGE },
     admit: async (lead) => {
       const channel = await database.createChannel(input, lead);
-      broadcast({ type: "channel.upserted", channel });
+      publishCatalogEntry(channel);
       return channel;
     },
   });
@@ -222,7 +224,7 @@ export async function editChannel(input: EditChannelInput): Promise<ChannelCatal
   void connectChannelPushServers(change.channel);
   // A group alone commits no event, so only the catalog hears of it.
   if (input.group !== undefined && change.events.length === 0) {
-    broadcast({ type: "channel.upserted", channel: change.channel });
+    publishCatalogEntry(change.channel);
   }
   if (change.purposeChanged) {
     void wakeQuietly(change.channel.id, channelMessageWake("the user"));
@@ -236,6 +238,7 @@ export async function deleteChannel(channelId: string): Promise<boolean> {
   if (!agentIds) return false;
   releaseChannelEvents(channelId);
   void closeChannelPushServers(channelId);
+  publishedInboxes.delete(channelId);
   deleteSavedDraft(`channel:${channelId}`);
   await persistDraft(`channel:${channelId}`);
   broadcast({ type: "channel.deleted", channelId });
@@ -722,7 +725,20 @@ export function publishChannelChange({ channelId, events, channel }: ChannelChan
         broadcast({ type: "channel.member.deleted", channelId, agentId: content.member.id });
     }
   }
-  if (channel) broadcast({ type: "channel.upserted", channel });
+  if (channel) publishCatalogEntry(channel);
+}
+
+/** The inbox each Channel last published. Clients recover a missed one from the catalog, so a
+ *  restart that forgets these costs one repeated inbox per Channel. */
+const publishedInboxes = sharedMap<ChannelConversationMessage[]>("channels.publishedInboxes");
+
+/** Every change republishes its entry, but its inbox changes far less often, so it rides along only
+ *  when it differs from the last one published. */
+function publishCatalogEntry({ inbox, ...channel }: ChannelCatalogEntry) {
+  if (Bun.deepEquals(publishedInboxes.get(channel.id), inbox))
+    return broadcast({ type: "channel.upserted", channel });
+  publishedInboxes.set(channel.id, inbox);
+  broadcast({ type: "channel.upserted", channel: { ...channel, inbox } });
 }
 
 /** Resume a Channel agent a server stop interrupted. Each message wakes it as any other would,

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { CatchBoundary } from "@tanstack/react-router";
 import { AlertCircle, MessagesSquare, UserRound } from "lucide-react";
 import {
@@ -10,12 +10,16 @@ import {
   type ChannelConversationMessage,
 } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
+import { channelQueries } from "@channels/queries";
 import { useChannel } from "@channels/useChannel";
+import { useMessageToShow } from "@channels/useShowChannelMessage";
 import { useRevealFile } from "@files/useRevealFile";
 import type { PaneVariant } from "@/shared/panes/PaneSlots";
 import { PaneViewMenu } from "@/shared/panes/PaneViewMenu";
 import { TranscriptSkeleton } from "@/shared/messages/TranscriptSkeleton";
-import { ChannelComposer, type ChannelComposerHandle } from "./ChannelComposer";
+import { AgentFailed, ChannelComposer, type ChannelComposerHandle } from "../ChannelComposer";
+import { ChannelQuote } from "./ChannelQuote";
+import { ChannelPaneTray } from "./ChannelPaneTray";
 import { ChannelPaneProvider } from "./ChannelPaneContext";
 import { ChannelOverview } from "./overview/ChannelOverview";
 import { ChannelTranscript, type ChannelTranscriptHandle } from "./transcript/ChannelTranscript";
@@ -60,7 +64,13 @@ function ChannelContent({
     channelId,
     { visible: isVisible },
   );
+  const { data: entry } = useSuspenseQuery({
+    ...channelQueries.list,
+    select: ({ channels }) => channels.find(({ id }) => id === channelId),
+  });
   const transcriptRef = useRef<ChannelTranscriptHandle>(null);
+  const showMessage = (sequence: number) => transcriptRef.current?.showMessage(sequence);
+  const messageToShow = useMessageToShow(channelId);
   const composerRef = useRef<ChannelComposerHandle>(null);
   const [view, setView] = useState<TranscriptView>("all");
   const { mutate: bookmark } = useMutation(channelMutations.bookmark());
@@ -70,6 +80,11 @@ function ChannelContent({
   const lead = state?.lead ?? channelLead(channelId);
   const members = state?.members ?? [];
   const agents = [lead, ...members];
+  const requests = state?.requests ?? [];
+  const [replyingTo, setReplyingTo] = useState<number>();
+  // A reply answers its request while it's open, and otherwise only quotes it.
+  const answering =
+    replyingTo !== undefined && requests.some(({ sequence }) => sequence === replyingTo);
   const send = (message: Parameters<typeof postMessage>[0]) => {
     transcriptRef.current?.followNextPost();
     return postMessage(message);
@@ -81,7 +96,7 @@ function ChannelContent({
         lead,
         members,
         agents,
-        requests: state?.requests ?? [],
+        requests,
         agent: (id) => channelAgentIdentity(agents, id),
         presence,
         bookmarks: state?.bookmarks ?? [],
@@ -91,8 +106,17 @@ function ChannelContent({
             (message): message is ChannelConversationMessage =>
               message.sequence === sequence && !isChannelSystemMessage(message),
           ),
-        showMessage: (sequence) => transcriptRef.current?.showMessage(sequence),
-        reply: (message) => composerRef.current?.reply(message),
+        showMessage,
+        reply: (message) => {
+          setReplyingTo(message.sequence);
+          // An answer reaches the lead already; any other reply wakes its sender by mentioning it.
+          const isOpenRequest = requests.some(({ sequence }) => sequence === message.sequence);
+          composerRef.current?.reply(
+            !isOpenRequest && message.sender.type === "agent"
+              ? channelAgentIdentity(agents, message.sender.agentId)
+              : undefined,
+          );
+        },
         answer: (sequence, content) => composerRef.current?.answer(sequence, content),
         resolve: (sequence) => resolveRequest({ channelId, requestId: sequence }),
         mention: () => composerRef.current?.mention(),
@@ -111,6 +135,7 @@ function ChannelContent({
         {state && (
           <ChannelOverview
             channel={state.channel}
+            entry={entry}
             artifacts={state.artifacts}
             routines={state.routines}
             variant={variant}
@@ -127,6 +152,7 @@ function ChannelContent({
               unreadAfter={unreadAfter}
               handleRef={transcriptRef}
               onLoadPrevious={loadPrevious}
+              messageToShow={messageToShow}
             />
           ) : (
             <TranscriptSkeleton />
@@ -142,14 +168,57 @@ function ChannelContent({
               Not connected: {connectionError} Reconnecting…
             </p>
           )}
-          <ChannelComposer
-            channelId={channelId}
-            state={state}
-            handleRef={composerRef}
-            onSubmit={send}
-            onShowMessage={(sequence) => transcriptRef.current?.showMessage(sequence)}
-            onLoadPrevious={loadPrevious}
-          />
+          {entry && (
+            <ChannelComposer
+              channel={entry}
+              agents={{ lead, members }}
+              handleRef={composerRef}
+              answering={answering}
+              onSubmit={async (message) => {
+                // A suggested reply answers its own request and leaves the draft's quote alone.
+                if (message.answersRequestSequence !== undefined || replyingTo === undefined) {
+                  return send(message);
+                }
+                await send({
+                  ...message,
+                  ...(answering
+                    ? { answersRequestSequence: replyingTo }
+                    : { replyToSequence: replyingTo }),
+                });
+                setReplyingTo(undefined);
+              }}
+              onShowRequest={showMessage}
+              alerts={agents.map((agent) => {
+                const status = presence[agent.id];
+                return (
+                  status?.state === "error" && (
+                    <AgentFailed
+                      key={agent.id}
+                      channelId={channelId}
+                      agent={agent}
+                      reason={status.text}
+                    />
+                  )
+                );
+              })}
+              tray={
+                <>
+                  {replyingTo !== undefined && (
+                    <ChannelQuote
+                      sequence={replyingTo}
+                      onClear={() => setReplyingTo(undefined)}
+                      className="mx-2 mt-2 w-[calc(100%-1rem)]"
+                    />
+                  )}
+                  <ChannelPaneTray
+                    state={state}
+                    onShowMessage={showMessage}
+                    onLoadPrevious={loadPrevious}
+                  />
+                </>
+              }
+            />
+          )}
         </div>
       </div>
     </ChannelPaneProvider>

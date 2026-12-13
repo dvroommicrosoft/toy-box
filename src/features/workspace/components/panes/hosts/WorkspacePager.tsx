@@ -6,6 +6,7 @@ import { Button } from "@/shared/ui/button";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { useSessionActivity } from "@sessions/useSessionActivity";
 import { useWorkspaceSurface } from "@workspace/hooks/layout/surface";
+import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { cn } from "@/shared/utils";
 import type { WorkspacePane } from "@workspace/model/panes";
 import { paneKinds } from "../kinds";
@@ -14,7 +15,7 @@ import { WorkspacePaneView } from "../WorkspacePaneView";
 /** Pages through its surface's panes, one at a time. */
 export type WorkspacePagerProps = {
   onBack?: () => void;
-  /** Names where the back button returns to. */
+  /** Names where the back button returns to; the sidebar's primary list by default. */
   backLabel?: string;
   resolvePaneClose?: (pane: WorkspacePane) => (() => void) | undefined;
   /**
@@ -28,12 +29,13 @@ export type WorkspacePagerProps = {
 
 export function WorkspacePager({
   onBack,
-  backLabel = "Sessions",
+  backLabel,
   resolvePaneClose,
   toolbarSlot,
 }: WorkspacePagerProps) {
   const { panes, focusedPaneAtom } = useWorkspaceSurface();
   const [focusedPaneId, setFocusedPaneId] = useAtom(focusedPaneAtom);
+  const primaryEntity = useWorkspaceSelector((workspace) => workspace.settings.primaryEntity);
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLDivElement | null>(null);
   const [initialPaneIds] = useState<ReadonlySet<string>>(
@@ -72,7 +74,13 @@ export function WorkspacePager({
           className="shrink-0 gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
-          {panes.length > 1 ? "Back" : `Back to ${backLabel}`}
+          {panes.length > 1 ? (
+            "Back"
+          ) : (
+            <span>
+              Back to <span className="capitalize">{backLabel ?? primaryEntity}</span>
+            </span>
+          )}
         </Button>
       )}
       {panes.length > 1 && (
@@ -234,7 +242,7 @@ function PagerDotButton({
   // Visual state priority: active > running > waiting > unread > pane kind
   const dotClass = isActive
     ? "bg-foreground h-3 w-3"
-    : cn("h-2.5 w-2.5", isWaiting ? "bg-amber-500" : isUnread ? "bg-unread" : color);
+    : cn("h-2.5 w-2.5", isWaiting ? "bg-waiting" : isUnread ? "bg-unread" : color);
 
   return (
     <button

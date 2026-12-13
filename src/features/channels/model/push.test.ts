@@ -5,7 +5,6 @@ import {
   channelActivityContent,
   channelActivityState,
   channelNotification,
-  channelBadgeCount,
   type ChannelActivityState,
 } from "./push";
 
@@ -128,21 +127,6 @@ test("error notifications identify the failed Channel agent", () => {
       category: "error",
     },
   });
-});
-
-test("badge counts channels with open requests, even when read, not unread, completed or archived channels", () => {
-  const listed = { ...channel, group: null };
-  expect(
-    channelBadgeCount([
-      { ...listed, seenThrough: 100 },
-      { ...listed, id: "second", requestSequence: 99, group: "pinned" },
-      { ...listed, id: "archived", group: "archived" },
-      { ...listed, id: "completed", requestSequence: null, completedSequence: 16 },
-      { ...listed, id: "unread", requestSequence: null, completedSequence: null },
-    ]),
-  ).toBe(2);
-  expect(channelBadgeCount([{ ...listed, requestSequence: null }])).toBe(0);
-  expect(channelBadgeCount([])).toBe(0);
 });
 
 test("optional art can be omitted, but agents and progress cannot be truncated to fit", () => {

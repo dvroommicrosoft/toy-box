@@ -6,7 +6,6 @@ import {
   channelActivityState,
   channelNotification,
   channelNotificationIsCurrent,
-  channelBadgeCount,
   type ChannelActivityState,
   type ChannelNotificationKind,
 } from "@channels/model/push";
@@ -51,7 +50,7 @@ export function startChannelPush(): VoidFunction {
   const refreshBadge = () =>
     void publishBadge(["requests", "completions"], async () => {
       const channels = new ChannelDatabase(await getStateDatabase());
-      return channelBadgeCount(await channels.listChannelMetadata());
+      return channels.countWaitingChannels();
     });
   const unsubscribeBadge = subscribeWorkspaceEvents((event) => {
     if (event.type === "channel.upserted" || event.type === "channel.deleted") refreshBadge();

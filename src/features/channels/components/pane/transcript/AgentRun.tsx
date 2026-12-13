@@ -4,9 +4,9 @@ import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMarkdown";
 import type { ChannelAgentIdentity } from "@channels/model";
 import { RequestAction } from "@channels/components/RequestAction";
+import { AgentFilmstrip, bubbleClassName } from "@channels/components/RequestCard";
 import { RequestReplies } from "@channels/components/RequestReplies";
 import { CopyControl } from "@/shared/messages/CopyControl";
-import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
 import { Button } from "@/shared/ui/button";
 import { ClockTime } from "@/shared/ui/clock-time";
 import { Separator } from "@/shared/ui/separator";
@@ -51,7 +51,6 @@ function AgentMessage({
   const { reply, answer, resolve, bookmarks } = useChannelPane();
   const textRef = useRef<HTMLDivElement>(null);
   const { collapsed, clamped, toggle } = useShowMore(textRef, message.content, collapsible);
-  const attachments = message.attachments ?? [];
   // An action holds the ask, its replies, and the waiting outline below the body.
   const pending = request === "pending" && !message.action;
   const bookmarked = bookmarks.includes(message.sequence);
@@ -76,12 +75,7 @@ function AgentMessage({
       )}
       {message.content && (
         <div className="relative">
-          <div
-            className={cn(
-              "relative rounded-xl border bg-secondary-background px-3.5 py-2.5 text-left text-sm",
-              pending && waitingOutlineClassName,
-            )}
-          >
+          <div className={cn(bubbleClassName, pending && waitingOutlineClassName)}>
             <div
               ref={textRef}
               className={cn(
@@ -138,11 +132,7 @@ function AgentMessage({
           </div>
         </div>
       )}
-      {attachments.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <AttachmentGallery attachments={attachments} variant="filmstrip" />
-        </div>
-      )}
+      <AgentFilmstrip attachments={message.attachments} />
       {message.action && (
         <RequestAction
           action={message.action}
@@ -160,7 +150,7 @@ function AgentMessage({
 
 function RequestTag({ state }: { state: ChannelRequestState }) {
   return state === "pending" ? (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 py-px pr-2 pl-0.5 text-2xs font-medium text-amber-700 dark:text-amber-400">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-waiting/4 py-px pr-2 pl-0.5 text-2xs font-medium text-waiting dark:bg-waiting/10">
       <RunningIndicator waiting className="size-3.5" />
       Needs your reply
     </span>

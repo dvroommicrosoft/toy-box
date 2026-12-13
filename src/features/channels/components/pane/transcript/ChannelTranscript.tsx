@@ -33,6 +33,7 @@ export function ChannelTranscript({
   unreadAfter,
   handleRef,
   onLoadPrevious,
+  messageToShow,
 }: {
   messages: ChannelMessage[];
   view: TranscriptView;
@@ -40,6 +41,7 @@ export function ChannelTranscript({
   unreadAfter: number | null | undefined;
   handleRef: RefObject<ChannelTranscriptHandle | null>;
   onLoadPrevious: (throughSequence?: number) => Promise<void>;
+  messageToShow?: { sequence: number };
 }) {
   const { lead, members, bookmarks, requests } = useChannelPane();
   const rows = transcriptRows(messages, {
@@ -65,6 +67,7 @@ export function ChannelTranscript({
     unreadAfter,
     oldestSequence: messages[0]?.sequence,
     loadPrevious: onLoadPrevious,
+    messageToShow,
   });
   useImperativeHandle(handleRef, () => ({ followNextPost, showMessage }));
   const message = (sequence: number) =>

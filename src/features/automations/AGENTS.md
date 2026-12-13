@@ -13,7 +13,8 @@ indexes automation ownership from `automation.upserted` and `automation.deleted`
 `getAutomation` and projects ownership from `listAutomations`.
 [`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) gives every session the
 automation tools, and automation sessions their instructions. Workspace mounts the panel in the
-sidebar and offers the commands and dialog in the palette. Cron parsing and next-occurrence math
+sidebar and offers the commands and dialog in the palette, and [Inbox](../inbox/AGENTS.md) lists a
+run while it waits or is unread. Cron parsing and next-occurrence math
 live in [`src/shared/cron.ts`](../../shared/cron.ts), which Channel routines share, so this feature
 owns only the dialog's schedule-editing model.
 

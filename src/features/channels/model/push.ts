@@ -1,6 +1,5 @@
 import {
   agentHandleFromName,
-  channelStatus,
   isChannelSystemMessage,
   type Channel,
   type ChannelAgent,
@@ -85,15 +84,6 @@ export function channelNotification(
       ...(kind === "request" && message.replies ? { replies: message.replies } : {}),
     },
   };
-}
-
-/** Archiving a Channel takes it out of the user's way, so its requests neither count nor notify. */
-export function channelBadgeCount(
-  channels: readonly (Omit<Channel, "tasks"> & Pick<ChannelCatalogEntry, "group">)[],
-): number {
-  return channels.filter(
-    (channel) => channel.group !== "archived" && channelStatus(channel) === "waiting",
-  ).length;
 }
 
 export function channelActivityContent(

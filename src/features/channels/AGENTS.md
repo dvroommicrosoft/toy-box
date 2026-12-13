@@ -197,6 +197,14 @@ Channel tears down every agent Session without recording any departures, then de
   and mentions the sender, so it wakes them. Only user messages reply, and only to an existing
   conversation message. The transcript and composer quote the replied-to message, or the request
   an answer names, as its sender and two lines of its text (a request's action when it has one).
+- An agent's message is for the user when it mentions `@user`, the user's reserved handle, and a
+  lead's is also for the user unless it opens with a mention, which hands work to agents. A request
+  always is (`isForUser`). The transcript keeps those whole, and a Channel's inbox (`ChannelCatalogEntry.inbox`) is its
+  unresolved requests plus up to five unread messages for the user. A Channel is unread only while its inbox holds
+  one, so agents talking among themselves never mark it. Who wakes is separate: any mention wakes.
+- When a lead's task batch takes the list from incomplete to complete, the same transaction appends
+  `tasks_completed`. It compares the tree before and after the whole batch, so editing a complete
+  list never repeats it, while reopening and finishing a task does.
 - A completion is unread while it follows `seenThrough`, and reading it acknowledges it. A user
   message reads the Channel through itself, so a reply from the sidebar or a notification never
   leaves it unread.
@@ -424,18 +432,18 @@ Each `routes/v1/` file answers with the same operation as browser RPC.
 | `POST …/lead-messages`                             | a peer lead's message, answered 204 once this lead accepts it          |
 
 All paths are under `/api/v1`. The catalog is `{ channels, members, lead, working }`. Each entry
-carries its detail revision, pending request, and group but no tasks, which only the detail stream
-carries.
+carries its detail revision, inbox, and group but no tasks, which only the detail stream carries.
+An inbox changes far less often than its entry, so `channel.upserted` carries it only when a commit
+changes it, and otherwise the client keeps the one it has.
 `lead` is the one profile every lead shares, and `working` lists the agents whose Sessions are
 running, since native clients can't read Session activity. The catalog stream opens with a
 `snapshot` equal to the JSON body, then forwards `channel.*` events in commit order and `working`
 only when it changes. It has no cursor, so a reconnect replaces the client's catalog.
 
-The detail stream sends a `snapshot` with the latest 100 messages and the pending request even
-outside that window. With `after` (including zero), it replays from that revision and sends
-`resumed`, or sends a replacement snapshot when the log no longer reaches it, and clients discard
-older loaded history. Deletion sends `deleted` and closes, including when the Channel is already
-gone. Reading the stream never acknowledges the Channel.
+The detail stream sends a `snapshot` with the latest 100 messages and the open requests even
+outside that window. With `after` (including zero), it replays from that revision and sends `resumed`, or sends a replacement snapshot when the log no
+longer reaches it, and clients discard older loaded history. Deletion sends `deleted` and closes,
+including when the Channel is already gone. Reading the stream never acknowledges the Channel.
 
 A message `id` the Channel already has returns its stored message without delivering again, and an
 `id` from another Channel returns 422. A post carries its images and videos inline as base64, each
@@ -635,7 +643,7 @@ shows its recorded and projected reactions, or nothing. A `file:` link in a mess
 artifact it names, resolved by the model's `linkedArtifact`: a relative path against the channel's
 directory, or without one the newest Session artifact at that path, and an absolute path by its
 Session or machine file. Any other `file:` link shows its label as text, as every link does outside
-the pane, such as in the sidebar's request preview. Every agent reference, whether an author, reactor, task owner, or sharer, resolves through
+the pane, such as in the sidebar's inbox card. Every agent reference, whether an author, reactor, task owner, or sharer, resolves through
 `channelAgentIdentity`, so a removed agent presents one deleted identity everywhere.
 
 - The transcript's rows come from `transcriptRows`, its pure presentation model: each user message
@@ -674,8 +682,7 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   bubble; tapping a reply posts its label directly with that request's sequence, and Resolve
   resolves it without one. A request with an `action` shows it instead in `RequestAction`, an amber
   container below the message and outside its collapse, holding the replies and Resolve; once
-  resolved, it recedes to one muted line. The sidebar's request preview offers the same replies and
-  Resolve. An "Input needed" button beside the composer's audience previews each open request, its
+  resolved, it recedes to one muted line. The Channel's inbox offers the same replies and Resolve. An "Input needed" button beside the composer's audience previews each open request, its
   action first, and its attachments on hover and, on click, loads any older pages needed and
   scrolls to the question. Reply actions target their specific question.
 - User and agent messages carry a bookmark toggle. While any bookmarks exist, a pill with their
@@ -699,13 +706,16 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   check-in, then elapsed only once the check-in is consumed. Pending rows omit diff counts.
   Artifact references stay on their directly attributed tasks and never roll up, and open ordinary
   file panes without toggling the parent.
-- Sidebar priority is waiting, unread completion, ordinary unread, then live lead or member
-  activity; open Channels suppress completion like unread, but never suppress an unresolved request.
+- Sidebar priority is waiting, unread completion, unread messages for the user, then live lead or
+  member activity; open Channels suppress completion like unread, but never suppress an unresolved request.
 - The collapsed sidebar's rail lists each Channel that is waiting, has an unread completion, or has
   a working agent, by its avatar with that mark, and opens it without expanding the sidebar.
-- Hovering a waiting Channel's row or rail avatar previews the catalog's newest open request with its
-  attachments, action, and reply buttons, so the user can answer without opening it. Touch only opens the
-  Channel.
+- A Channel's inbox shows in `ChannelInbox`: its hover card on the sidebar row and the rail avatar
+  (desktop only; touch only opens the Channel) and its tab in the Inbox pane. Each open request is a
+  `RequestCard` with its replies and Resolve, or its action, as in the transcript, and the composer
+  below posts to the lead; a typed message there answers the newest open request, unlike the pane,
+  where a free-typed post answers none. Messages for the user follow; opening the inbox never reads the Channel, but clicking an unread
+  message reads through it.
 
 ## Invariants
 

@@ -54,7 +54,7 @@ test.each([undefined, 0])(
       latestSequence: 102,
       seenThrough: 102,
       revision: 102,
-      request: null,
+      inbox: [],
       group: null,
     };
     stream.client.setQueryData(channelQueries.list.queryKey, {
