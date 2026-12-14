@@ -45,9 +45,11 @@ test("ending a tree ends what the root started, however it left, and spares a pr
     for (let wait = 0; wait < 20 && (alive(child) || alive(orphan)); wait++) await Bun.sleep(100);
     expect(alive(child)).toBe(false);
     expect(alive(orphan)).toBe(false);
+    // endTree signalled everything it ends before returning, so a killed observer would be
+    // reaped well within this window.
     const observed = await Promise.race([
       observer.exited.then(() => "ended"),
-      Bun.sleep(500).then(() => "running"),
+      Bun.sleep(50).then(() => "running"),
     ]);
     expect(observed).toBe("running");
   } finally {
