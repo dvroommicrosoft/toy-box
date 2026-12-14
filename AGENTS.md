@@ -82,6 +82,8 @@ For model examples, see [`src/features/providers/server/copilot/projector.ts`](s
 
 Run `bun run check` (format, lint, and typecheck) and `bun run test`, and fix what they report.
 
+`bun run test` loads each test file's modules afresh but shares one global per worker (`--isolate=modules`), so a test that changes a global restores it. It starts the slowest files first from the committed `tests/timings.json`; when you add a slow test file or the suite's tail grows, refresh it with `bun run test:timings` and commit the result. Stale timings only cost balance, never correctness.
+
 Install dependencies with `sh .devcontainer/install.sh` wherever `MOTION_TOKEN` is unset, such as a Guild sandbox. Motion+ is a permanent local stub, so never ask for the token; a plain `bun install` there fails with a 401 from its private registry.
 
 ## Working As a Team

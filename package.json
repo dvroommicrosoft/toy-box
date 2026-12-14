@@ -30,7 +30,8 @@
     "build": "vite build",
     "build:cli": "bun run build && bun run src/cli/build/index.ts",
     "check": "bun fmt --check && bun lint && bun check",
-    "test": "bun test --parallel",
+    "test": "bun test --parallel --isolate=modules --timings=tests/timings.json",
+    "test:timings": "bun run test --update-timings",
     "eval": "bun evals/harness/cli.ts",
     "domain": "bun scripts/domain.ts",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
