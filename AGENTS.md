@@ -84,6 +84,8 @@ Run `bun run check` (format, lint, and typecheck) and `bun run test`, and fix wh
 
 `bun run test` loads each test file's modules afresh but shares one global per worker (`--isolate=modules`), so a test that changes a global restores it. It starts the slowest files first from the committed `tests/timings.json`; when you add a slow test file or the suite's tail grows, refresh it with `bun run test:timings` and commit the result. Stale timings only cost balance, never correctness.
 
+`bun run test`, which the deploy also runs, gives each test 30 seconds (`--timeout=30000`) rather than Bun's 5, because a machine busy with other builds can stretch a spawn or git call to seconds and fail a sound commit's deploy. A test that waits for a process, file watch, or server polls with `waitFor` or `WAIT_MS` from `src/shared/testFixtures.ts`, a 20-second deadline under that timeout, never a fixed number of attempts. A test that hangs still fails, only later.
+
 Install dependencies with `sh .devcontainer/install.sh` wherever `MOTION_TOKEN` is unset, such as a Guild sandbox. Motion+ is a permanent local stub, so never ask for the token; a plain `bun install` there fails with a 401 from its private registry.
 
 ## Working As a Team

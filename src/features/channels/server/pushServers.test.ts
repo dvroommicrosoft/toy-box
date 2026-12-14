@@ -14,6 +14,7 @@ import {
   respawnSchedule,
   type PushServerEvent,
 } from "./pushServers";
+import { WAIT_MS } from "@/shared/testFixtures";
 import type { Tool } from "@sessions/server/tools/definition";
 import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 
@@ -240,10 +241,10 @@ function callTool(tools: Tool[], name: string) {
 }
 
 async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
-  const deadline = Date.now() + 4000;
+  const deadline = performance.now() + WAIT_MS;
   for (;;) {
     const value = await read();
-    if (done(value) || Date.now() > deadline) return value;
+    if (done(value) || performance.now() > deadline) return value;
     await Bun.sleep(10);
   }
 }

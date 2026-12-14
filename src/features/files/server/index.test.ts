@@ -3,6 +3,7 @@ import { describe, expect, jest, mock, onTestFinished, spyOn, test } from "bun:t
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@/shared/testFixtures";
 import * as runtime from "@sessions/server/runtime";
 import { closeConnection, openConnection } from "@workspace/server/connections";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
@@ -212,8 +213,3 @@ describe("edit notices", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 });
-
-async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200 && !predicate(); attempt++) await Bun.sleep(10);
-  expect(predicate()).toBe(true);
-}

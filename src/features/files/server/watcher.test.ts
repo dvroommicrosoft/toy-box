@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WAIT_MS, waitFor } from "@/shared/testFixtures";
 import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { machineFile, sessionFile, type FileChange } from "../model";
@@ -22,18 +23,14 @@ async function setup() {
   return { directory, root, watcher };
 }
 
-async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200 && !predicate(); attempt++) await Bun.sleep(10);
-  expect(predicate()).toBe(true);
-}
-
 /**
  * Bun rebuilds one macOS event stream for every watch in the process, asynchronously. It
  * drops changes made before the rebuild is live and can deliver earlier ones late, but in
  * order. So once the last registered watch has `seen` a write to `path`, a test can act.
  */
 async function waitForWatch(path: string, seen: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200 && !seen(); attempt++) {
+  const deadline = performance.now() + WAIT_MS;
+  for (let attempt = 0; !seen() && performance.now() < deadline; attempt++) {
     await Bun.write(path, `${attempt}`);
     await Bun.sleep(10);
   }

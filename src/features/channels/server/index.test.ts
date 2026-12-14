@@ -20,6 +20,7 @@ import { createFileServeUrl } from "@files/model/paths";
 import { reduceChannelState } from "@channels/model/reducer";
 import { createInitialSessionState } from "@sessions/model/reducer";
 import { openTestDatabase } from "@/server/testFixtures";
+import { waitFor } from "@/shared/testFixtures";
 import { getServer } from "@workspace/server/installation";
 import { servePeer, setPeers, toyBoxServer } from "@workspace/server/testFixtures";
 import { toolResultText, type Tool } from "@sessions/server/tools/definition";
@@ -1664,11 +1665,6 @@ async function wakeCommandMember() {
   const record = async () =>
     channelAgentMetadataSchema.parse((await getWorker(member.id))?.metadata).wakeCommand;
   return { channels, channel, member, cwd, output, run, wake, record };
-}
-
-async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 500 && !predicate(); attempt++) await Bun.sleep(10);
-  expect(predicate()).toBe(true);
 }
 
 /** The process group of a wake command that ran `echo $$ > pid` in its working directory. */

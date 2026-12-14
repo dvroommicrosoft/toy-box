@@ -1,4 +1,18 @@
-import { onTestFinished } from "bun:test";
+import { expect, onTestFinished } from "bun:test";
+
+/**
+ * How long a test waits for a process, file watch or server to catch up. A loaded machine can
+ * stretch a 50 ms spawn to seconds, so this is generous, and it stays under `bun run test`'s
+ * per-test `--timeout` so a hang fails on the wait that names it.
+ */
+export const WAIT_MS = 20_000;
+
+/** Polls `predicate` until it holds, for up to `WAIT_MS`, then asserts it. */
+export async function waitFor(predicate: () => boolean): Promise<void> {
+  const deadline = performance.now() + WAIT_MS;
+  while (!predicate() && performance.now() < deadline) await Bun.sleep(10);
+  expect(predicate()).toBe(true);
+}
 
 /**
  * Stands in for the browser's WebSocket and timers until the test finishes. Sockets open,
