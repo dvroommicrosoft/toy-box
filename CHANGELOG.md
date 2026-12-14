@@ -17,6 +17,13 @@
 - A session interrupted by a restart that can't resume, for example because its provider CLI is missing, now ends with the reason and how many queued messages weren't sent, and is marked unread. A Codex session that fails now shows its actual error instead of "An error occurred".
 - Terminals now print why a shell couldn't start or failed, in red, instead of reconnecting silently, and file panes show when a file can't be watched for changes. Screen viewers now show when the host refuses a resize or releasing control.
 - Unsent composer drafts now survive a server restart or update.
+- Replying to a channel message now quotes it, with its sender and first two lines, in the composer and above your sent reply; click the quote to jump to the original. Answering a request quotes the request.
+- The line that says a request was resolved now names the request instead of its number; click it to jump to the request. A message you jump to flashes once so you can spot it.
+- Channel leads now use an action only for what you must do yourself, such as running a command, signing in, or providing a value only you have. A decision or approval comes as a request with one-tap replies instead.
+- **Reload agents**, in the channel menu, the sidebar, and the command palette, gives the lead and every member a fresh session so changes to their configuration, MCP servers, push servers, skills, or instructions apply. Messages, tasks, artifacts, and the team are kept, and the channel notes the reload.
+- A channel's push server that exits, for example to update itself, now restarts on its own half a second later, retrying with growing waits of up to 30 seconds while it keeps failing, instead of waiting for the lead's next turn, so its events aren't lost in a quiet channel.
+- A channel agent whose turn has ended while a background agent it started is still working now shows as working rather than idle.
+- Native clients can resolve a channel request without replying through `POST /api/v1/channels/:channelId/requests/:sequence/resolve`, and reload a channel's agents through `POST /api/v1/channels/:channelId/reload`.
 
 ## 📅 v0.4.10 (11/18/26)
 
