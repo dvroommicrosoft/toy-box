@@ -1752,16 +1752,12 @@ test("a wake command dies with a server that dies without stopping it", async ()
       "-e",
       `import { runWakeCommand } from ${JSON.stringify(join(import.meta.dir, "wakeCommands.ts"))};
       runWakeCommand(${JSON.stringify(member.id)}, "echo $$ > pid; sleep 30", ${JSON.stringify(cwd)}, () => {});
-      console.log("started");
       setInterval(() => {}, 60_000);`,
     ],
     { stdin: "ignore" },
   );
   onTestFinished(() => server.kill("SIGKILL"));
 
-  // The command can write its pid before runWakeCommand spawns its watcher, so the server is
-  // killed only once runWakeCommand has returned.
-  await server.stdout.getReader().read();
   const group = await commandGroup(cwd);
   server.kill("SIGKILL");
   await waitFor(() => !processGroupExists(group));

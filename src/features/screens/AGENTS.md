@@ -206,3 +206,6 @@ detectors and compares their output for every single-pixel position across
 aligned and unaligned dimensions, padded rows, persistent changes, reversions
 and full-frame baseline resets. It also checks dirty metadata validation, global
 block alignment, gap fallback and adaptive sequences against the pixel oracle.
+It compiles once per content of the Swift sources and `native/build.ts`, into
+`~/Library/Caches/toy-box/screen-native/<hash>/`, which every worktree shares, so
+a deploy whose change leaves them alone skips swiftc.

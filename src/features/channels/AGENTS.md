@@ -244,7 +244,8 @@ attention writes check the Channel's intrinsic lead ID within their transaction.
   step, and shutdown awaits the exit. A server that dies without shutting down, as when a second
   Ctrl-C cuts Nitro's close short, its terminal closes, or it's killed, leaves that to a watcher: a
   detached `sh` the server holds a pipe to and never writes, which reads the pipe's end and kills
-  the group.
+  the group. The command waits to start until the server has spawned its watcher, so a server that
+  dies in between leaves a shell that exits without running it.
   Its Worker metadata keeps the command until then, so a boot wakes the owner of a command its
   server stopped, naming it, with a null exit code. A waiting status set while it runs names it as
   `wakeCommand`, which the member list shows in place of a follow-up's countdown.

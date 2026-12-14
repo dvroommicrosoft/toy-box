@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { sessionFile } from "@files/model";
 import { createEditorPane } from "@files/model/panes";
 import { createSessionPane } from "@sessions/model/panes";
-import { applyWorkspaceGridCountChange, resolveGridSessionOverlayId } from "./WorkspaceGrid";
+import { applyWorkspaceGridCountChange, resolveGridSessionOverlayId } from "./grid";
 
 function layout(rows: [number, number], top: [number, number], bottom: [number, number]) {
   return { rows, top, bottom };

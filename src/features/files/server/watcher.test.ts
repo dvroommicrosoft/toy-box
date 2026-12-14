@@ -4,16 +4,22 @@ import * as fs from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WAIT_MS, waitFor } from "@/shared/testFixtures";
+import { WAIT_MS } from "@/shared/testFixtures";
 import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { machineFile, sessionFile, type FileChange } from "../model";
 import { FileWatcher } from "./watcher";
 
+/** A short settle keeps each publish quick while still coalescing a burst of events. */
+const SETTLE_MS = 5;
+/** Long enough for a change the watcher saw to be published, so its absence means none was. */
+const QUIET_MS = 25;
+const POLL_MS = 2;
+
 async function setup() {
   const directory = await mkdtemp(join(tmpdir(), "toy-box-file-watcher-"));
   const root = join(directory, "sessions");
-  const watcher = new FileWatcher(root);
+  const watcher = new FileWatcher(root, SETTLE_MS);
   onTestFinished(async () => {
     watcher.dispose();
     resolveProblems("files");
@@ -21,6 +27,12 @@ async function setup() {
     await rm(directory, { recursive: true, force: true });
   });
   return { directory, root, watcher };
+}
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  const deadline = performance.now() + WAIT_MS;
+  while (!predicate() && performance.now() < deadline) await Bun.sleep(POLL_MS);
+  expect(predicate()).toBe(true);
 }
 
 /**
@@ -32,7 +44,7 @@ async function waitForWatch(path: string, seen: () => boolean): Promise<void> {
   const deadline = performance.now() + WAIT_MS;
   for (let attempt = 0; !seen() && performance.now() < deadline; attempt++) {
     await Bun.write(path, `${attempt}`);
-    await Bun.sleep(10);
+    await Bun.sleep(POLL_MS);
   }
   expect(seen()).toBe(true);
 }
@@ -164,9 +176,9 @@ test("a change publishes once however many tabs watch the file", async () => {
   const { directory, watcher } = await setup();
   const path = join(directory, "document.md");
   await Bun.write(path, "Content");
-  // Let creation events buffered before registration drain.
-  await Bun.sleep(75);
-  const nativeWatch = spyOn(fs, "watch");
+  // The test delivers the directory's one change itself, so no real event can add another.
+  const nativeWatch = spyOn(fs, "watch").mockImplementation((() =>
+    Object.assign(new EventEmitter(), { close() {} })) as unknown as typeof fs.watch);
   const document = machineFile(path);
   watcher.watch(document, path);
   watcher.watch(document, path);
@@ -179,7 +191,7 @@ test("a change publishes once however many tabs watch the file", async () => {
   ];
   onDirectoryChange("change", "document.md");
   await waitFor(() => changes.length > 0);
-  await Bun.sleep(75);
+  await Bun.sleep(QUIET_MS);
 
   expect(changes).toEqual([
     { type: "file.changed", file: document, timestamp: (await Bun.file(path).stat()).mtimeMs },
@@ -203,14 +215,17 @@ test("input files do not publish artifact changes, and disposal stops publishing
 
   sessions.mockClear();
   await Bun.write(join(root, "session", "inputs", "image.png"), "Input");
-  await Bun.sleep(75);
+  // Events arrive in order, so once a later artifact is seen the input's would have been too.
+  await waitForWatch(join(root, "later", "artifacts", "ready.md"), () =>
+    sessions.mock.calls.some(([sessionId]) => sessionId === "later"),
+  );
   expect(sessions).not.toHaveBeenCalledWith("session");
 
   const changes = captureChanges();
   watcher.dispose();
   await Bun.write(artifact, "After shutdown");
   await Bun.write(machine, "After shutdown");
-  await Bun.sleep(75);
+  await Bun.sleep(QUIET_MS);
   expect(sessions).not.toHaveBeenCalledWith("session");
   expect(changes).toEqual([]);
 });

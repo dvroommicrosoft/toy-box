@@ -9,6 +9,7 @@ import { CommandMenuItems } from "@/shared/commands/CommandMenuItem";
 import { useSessionActivity } from "../../useSessionActivity";
 import { SidebarSessionItem } from "./SidebarSessionItem";
 import type { Session } from "../../model";
+import { formatRunningTime } from "../../model/activity";
 import { getSessionLabel } from "../../model/label";
 import { sessionCommands } from "../../commands";
 import { SessionMetadataBadges } from "../location/SessionMetadataBadges";
@@ -125,17 +126,6 @@ export function SessionListItem({
       )}
     </>
   );
-}
-
-/** "Running 12s", "Running 12m", "Running 1h", "Running 1h 5m". Clock skew clamps to "Running 0s". */
-export function formatRunningTime(elapsedMs: number): string {
-  const seconds = Math.floor(Math.max(0, elapsedMs) / 1000);
-  if (seconds < 60) return `Running ${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `Running ${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `Running ${hours}h ${rest}m` : `Running ${hours}h`;
 }
 
 /** Re-renders on each boundary of the unit it displays: seconds for the first minute, then minutes. */

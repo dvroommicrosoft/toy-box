@@ -1,11 +1,11 @@
-import { expect, onTestFinished, test } from "bun:test";
+import { expect, jest, onTestFinished, test } from "bun:test";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import { SETTLE_MS, TerminalResize } from "./resize";
 
 const PAST_SETTLE_MS = SETTLE_MS * 2;
 
-test("fits once after a burst of container changes settles", async () => {
+test("fits once after a burst of container changes settles", () => {
   const harness = createHarness();
 
   harness.triggerResize();
@@ -13,20 +13,20 @@ test("fits once after a burst of container changes settles", async () => {
   harness.triggerResize();
   expect(harness.sizes).toEqual([]);
 
-  await Bun.sleep(PAST_SETTLE_MS);
+  jest.advanceTimersByTime(PAST_SETTLE_MS);
   expect(harness.sizes).toEqual([{ cols: 100, rows: 30 }]);
 });
 
-test("keeps waiting while the container is still changing", async () => {
+test("keeps waiting while the container is still changing", () => {
   const harness = createHarness();
 
   for (let i = 0; i < 4; i++) {
     harness.triggerResize();
-    await Bun.sleep(SETTLE_MS / 2);
+    jest.advanceTimersByTime(SETTLE_MS / 2);
   }
   expect(harness.sizes).toEqual([]);
 
-  await Bun.sleep(PAST_SETTLE_MS);
+  jest.advanceTimersByTime(PAST_SETTLE_MS);
   expect(harness.sizes).toHaveLength(1);
 });
 
@@ -37,25 +37,26 @@ test("fits straight away when asked directly", () => {
   expect(harness.sizes).toEqual([{ cols: 100, rows: 30 }]);
 });
 
-test("uninstall stops a settle that has not fired", async () => {
+test("uninstall stops a settle that has not fired", () => {
   const harness = createHarness();
 
   harness.triggerResize();
   harness.resize.uninstall();
 
-  await Bun.sleep(PAST_SETTLE_MS);
+  jest.advanceTimersByTime(PAST_SETTLE_MS);
   expect(harness.sizes).toEqual([]);
 });
 
-test("ignores a container with no area", async () => {
+test("ignores a container with no area", () => {
   const harness = createHarness({ width: 0, height: 0 });
 
   harness.triggerResize();
-  await Bun.sleep(PAST_SETTLE_MS);
+  jest.advanceTimersByTime(PAST_SETTLE_MS);
   expect(harness.sizes).toEqual([]);
 });
 
 function createHarness(size: { width: number; height: number } = { width: 800, height: 600 }) {
+  jest.useFakeTimers();
   const resizeObserverDescriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
   const observers: FakeResizeObserver[] = [];
 
@@ -91,6 +92,7 @@ function createHarness(size: { width: number; height: number } = { width: 800, h
   resize.install(container, xterm, fitAddon);
   onTestFinished(() => {
     resize.uninstall();
+    jest.useRealTimers();
     if (resizeObserverDescriptor) {
       Object.defineProperty(globalThis, "ResizeObserver", resizeObserverDescriptor);
     } else {
