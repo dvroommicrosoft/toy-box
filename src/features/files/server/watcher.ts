@@ -29,7 +29,11 @@ export class FileWatcher {
   #pendingSessions = new Set<string>();
   #timer?: ReturnType<typeof setTimeout>;
 
-  constructor(readonly root = resolve(homedir(), SESSION_STORAGE_PATH)) {}
+  /** `settleMs` coalesces a burst of filesystem events into one publish per file and session. */
+  constructor(
+    readonly root = resolve(homedir(), SESSION_STORAGE_PATH),
+    readonly settleMs = 25,
+  ) {}
 
   observeArtifacts(onChange: ArtifactObserver): () => void {
     this.#watchArtifacts();
@@ -152,7 +156,7 @@ export class FileWatcher {
           );
       }
       this.#pendingSessions.clear();
-    }, 25);
+    }, this.settleMs);
   }
 }
 
