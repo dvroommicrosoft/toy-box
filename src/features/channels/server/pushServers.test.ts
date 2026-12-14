@@ -11,12 +11,14 @@ import {
   pushServerToolName,
   readPushServerDefinitions,
   respawnDelay,
+  respawnSchedule,
   type PushServerEvent,
 } from "./pushServers";
 import type { Tool } from "@sessions/server/tools/definition";
 import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 
 afterEach(async () => {
+  respawnSchedule.delay = respawnDelay;
   await closeAllChannelPushServers();
   resolveProblems("channel-push");
 });
@@ -181,16 +183,17 @@ test("an unreadable config becomes a workspace problem", async () => {
 });
 
 // Counts its starts in the file named by its first argument. Its second start adds a tool, and
-// later starts fail while the file says so. `exit` ends it as a redeploy does.
+// later starts fail while the file says so. `exit` ends it as a redeploy does. It counts before
+// loading the SDK, so a start shows at once.
 const RESPAWNING_SERVER = `
 import { readFileSync, writeFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 const starts = process.argv[2];
 const [count, failing] = readFileSync(starts, "utf8").split(" ");
 const start = Number(count) + 1;
 writeFileSync(starts, start + " " + (failing ?? ""));
 if (start > 1 && failing === "failing") { console.error("still failing"); process.exit(40); }
+const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
+const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
 const server = new McpServer(
   { name: "phoenix", version: String(start) },
   { capabilities: { experimental: { "claude/channel": {} } }, instructions: "Start " + start + "." },
@@ -241,8 +244,29 @@ async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean
   for (;;) {
     const value = await read();
     if (done(value) || Date.now() > deadline) return value;
-    await Bun.sleep(50);
+    await Bun.sleep(10);
   }
+}
+
+/** Runs respawns on `delay` instead of the real schedule, and records the attempt each waits for.
+ *  `scheduled(n)` settles in the same turn as the nth respawn is scheduled, before any can run. */
+function scheduleRespawns(delay: (attempt: number) => number) {
+  const attempts: number[] = [];
+  let next = Promise.withResolvers<void>();
+  respawnSchedule.delay = (attempt) => {
+    attempts.push(attempt);
+    next.resolve();
+    return delay(attempt);
+  };
+  return {
+    attempts,
+    async scheduled(count: number) {
+      while (attempts.length < count) {
+        next = Promise.withResolvers();
+        await next.promise;
+      }
+    },
+  };
 }
 
 test("respawns back off exponentially up to a cap", () => {
@@ -251,6 +275,7 @@ test("respawns back off exponentially up to a cap", () => {
 });
 
 test("a server whose process exits is respawned without a lead turn, with its new tools", async () => {
+  scheduleRespawns(() => 0);
   const fake = await respawningChannel();
   const events: PushServerEvent[] = [];
   const channel = { id: "channel-6", directory: fake.directory };
@@ -281,6 +306,8 @@ test("a server whose process exits is respawned without a lead turn, with its ne
 });
 
 test("a respawn that keeps failing backs off and is reported", async () => {
+  // The first two respawns fail at once; the third waits out its backoff for the rest of the test.
+  const respawns = scheduleRespawns((attempt) => (attempt < 2 ? 0 : 60_000));
   const fake = await respawningChannel(true);
   const channel = { id: "channel-7", directory: fake.directory };
   const { tools } = await channelPushServerAgentConfiguration(channel, () => {});
@@ -288,8 +315,8 @@ test("a respawn that keeps failing backs off and is reported", async () => {
   const logged = spyOn(console, "error").mockImplementation(() => {});
   try {
     await callTool(tools, "phoenix_exit");
-    // Respawns at 0.5 s and 1.5 s fail; the next waits until 3.5 s.
-    await Bun.sleep(2200);
+    await respawns.scheduled(3);
+    expect(respawns.attempts).toEqual([0, 1, 2]);
     expect(await fake.startCount()).toBe(3);
     expect(getProblems().map(({ id }) => id)).toContain("channel-push:channel-7:phoenix");
   } finally {
@@ -299,6 +326,7 @@ test("a respawn that keeps failing backs off and is reported", async () => {
 });
 
 test("no respawn once the channel's servers close or its directory changes", async () => {
+  const respawns = scheduleRespawns(() => 50);
   const closed = await respawningChannel();
   const moved = await respawningChannel();
   const closing = { id: "channel-8", directory: closed.directory };
@@ -313,10 +341,10 @@ test("no respawn once the channel's servers close or its directory changes", asy
       callTool(closingTools.tools, "phoenix_exit"),
       callTool(movingTools.tools, "phoenix_exit"),
     ]);
-    await Bun.sleep(100);
+    await respawns.scheduled(2);
     await closeChannelPushServers(closing.id);
     await channelPushServerAgentConfiguration({ id: moving.id }, () => {});
-    await Bun.sleep(1000);
+    await Bun.sleep(150);
     expect([await closed.startCount(), await moved.startCount()]).toEqual([1, 1]);
   } finally {
     warned.mockRestore();

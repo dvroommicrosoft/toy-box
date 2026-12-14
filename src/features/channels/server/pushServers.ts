@@ -240,6 +240,9 @@ export function respawnDelay(attempt: number): number {
   return Math.min(RESPAWN_FIRST_DELAY_MS * 2 ** attempt, RESPAWN_MAX_DELAY_MS);
 }
 
+/** The delay respawns wait, which tests replace to run the lifecycle in milliseconds. */
+export const respawnSchedule = { delay: respawnDelay };
+
 function respawn(
   channelId: string,
   entry: ChannelConnections,
@@ -253,7 +256,7 @@ function respawn(
     const live = await startServer(channelId, entry, definition, onEvent);
     if (!live && connections.get(channelId) === entry)
       respawn(channelId, entry, definition, onEvent, attempt + 1);
-  }, respawnDelay(attempt));
+  }, respawnSchedule.delay(attempt));
   entry.respawns.add(timer);
 }
 
