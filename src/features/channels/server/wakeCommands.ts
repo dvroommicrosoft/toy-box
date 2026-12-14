@@ -28,19 +28,32 @@ export function runWakeCommand(
   // Bun opens output files without truncating them.
   const output = wakeCommandOutput(agentId);
   for (const path of Object.values(output)) rmSync(path, { force: true });
-  const child = Bun.spawn([process.env.SHELL || "bash", "-c", command], {
-    cwd,
-    stdin: "ignore",
-    stdout: Bun.file(output.stdout),
-    stderr: Bun.file(output.stderr),
-    detached: true,
-  });
+  // The command waits for a line on its input, which the server writes once the watcher exists, so
+  // a server that dies before then leaves a shell that reads the end of its input and exits.
+  const child = Bun.spawn(
+    [
+      "sh",
+      "-c",
+      'read _ || exit; exec "$0" -c "$1" </dev/null',
+      process.env.SHELL || "bash",
+      command,
+    ],
+    {
+      cwd,
+      stdin: "pipe",
+      stdout: Bun.file(output.stdout),
+      stderr: Bun.file(output.stderr),
+      detached: true,
+    },
+  );
   // This server never writes to the watcher, so if it dies without stopping the command, the
   // watcher reads the end of its input and kills the group the same way `stopWakeCommand` does.
   const watcher = Bun.spawn(
     ["sh", "-c", `read _; kill -STOP -${child.pid}; kill -KILL -${child.pid}`],
     { stdin: "pipe", stdout: "ignore", detached: true },
   );
+  void child.stdin.write("\n");
+  void child.stdin.end();
   commands.set(agentId, { command, child });
   void child.exited.then(() => {
     watcher.kill();

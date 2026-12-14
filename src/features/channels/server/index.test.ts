@@ -1666,8 +1666,10 @@ async function wakeCommandMember() {
   return { channels, channel, member, cwd, output, run, wake, record };
 }
 
+/** Polls `predicate` for up to 2 s, so a test's two waits fail on this assertion within its timeout. */
 async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 500 && !predicate(); attempt++) await Bun.sleep(10);
+  const deadline = performance.now() + 2_000;
+  while (!predicate() && performance.now() < deadline) await Bun.sleep(10);
   expect(predicate()).toBe(true);
 }
 
