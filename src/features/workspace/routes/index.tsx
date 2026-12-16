@@ -184,14 +184,16 @@ function WorkspacePage() {
     setIsTerminalOpen(false);
   }
 
-  const deferredQuery = useDeferredValue(query);
+  // The sidebar's filter narrows only its primary entity's list.
+  const [primaryEntity] = useLayoutPref("primaryEntity");
+  const sessionQuery = useDeferredValue(primaryEntity === "sessions" ? query : "");
 
   const listedSessions = selectTopLevelSessions({ sessions, ownership }, storedHyperSessionId);
 
   useWarmSessionSnapshots();
 
   const filteredSessions = filterSessionList(listedSessions, {
-    query: deferredQuery,
+    query: sessionQuery,
     hiddenProviders: [...hiddenProviders, ...disabledProviders],
     showExternalSessions,
   });
@@ -239,6 +241,7 @@ function WorkspacePage() {
     inbox: { isOpen: isInboxOpen, open: handleOpenInbox },
     hasModels,
     restartPending,
+    primaryEntity,
     createSession: handleCreateSession,
   });
 
@@ -269,7 +272,7 @@ function WorkspacePage() {
     onQueryChange: setQuery,
     sessions: filteredSessions,
     emptyMessage:
-      deferredQuery || hiddenProviders.length || !showExternalSessions
+      sessionQuery || hiddenProviders.length || !showExternalSessions
         ? "No sessions match your filters"
         : undefined,
     onAppOpenInHyper: handleAppOpenInHyper,

@@ -3,7 +3,6 @@ import type {
   Channel,
   ChannelAgentStatus,
   ChannelCatalogEntry,
-  ChannelList,
   ChannelMember,
   ChannelMessage,
   ChannelActor,
@@ -68,7 +67,7 @@ const MEMBER_FIRST_MESSAGE =
 const RELOAD_MESSAGE =
   'Your session was reloaded: it is new, and its configuration, tools, and skills were read again. Read this channel with detail "full", since your read position was kept, then resume from its history and your own unfinished tasks. If nothing is waiting for you, finish your turn quietly, without a readiness message or waiting status.';
 
-export async function listChannels(): Promise<ChannelList> {
+export async function listChannels() {
   return new ChannelDatabase(await getStateDatabase()).listChannels();
 }
 

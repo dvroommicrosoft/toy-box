@@ -3,18 +3,13 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Hash } from "lucide-react";
 import { ChannelDialog } from "@channels/components/ChannelDialog";
-import {
-  CHANNELS_EMPTY_MESSAGE,
-  CreateChannelButton,
-  useChannelListItems,
-} from "@channels/components/sidebar/ChannelsPanel";
+import { ChannelList, CreateChannelButton } from "@channels/components/sidebar/ChannelList";
 import { createChannelPane } from "@channels/model";
 import { channelQueries } from "@channels/queries";
 import { useHasModels } from "@providers/useModels";
 import type { Command } from "@/shared/commands/command";
 import { CommandProvider } from "@/shared/commands/CommandProvider";
 import { DialogHost, openDialog } from "@/shared/dialogs/DialogHost";
-import { SidebarList } from "@/shared/sidebar/SidebarList";
 import { WorkspacePager } from "@workspace/components/panes/hosts/WorkspacePager";
 import { LayoutPrefsProvider, loadWorkspaceLayout } from "@workspace/hooks/layout/layoutPrefs";
 import { WorkspaceRootsProvider } from "@workspace/hooks/layout/roots";
@@ -116,7 +111,7 @@ function EmbeddedChannels() {
               }
             />
           ) : (
-            <ChannelList />
+            <EmbeddedChannelList />
           )}
           <DialogHost />
         </WorkspaceRootsProvider>
@@ -125,24 +120,14 @@ function EmbeddedChannels() {
   );
 }
 
-function ChannelList() {
-  const { items } = useChannelListItems(false);
-
+function EmbeddedChannelList() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <div className="flex min-h-11 shrink-0 items-center gap-2 border-b bg-background px-3">
         <span className="section-heading flex-1">Channels</span>
         <CreateChannelButton />
       </div>
-      <SidebarList
-        rootClassName="min-h-0 flex-1"
-        className="px-3 py-2"
-        emptyState={
-          <p className="px-2 py-3 text-sm text-muted-foreground italic">{CHANNELS_EMPTY_MESSAGE}</p>
-        }
-      >
-        {items}
-      </SidebarList>
+      <ChannelList showArchived={false} />
     </div>
   );
 }

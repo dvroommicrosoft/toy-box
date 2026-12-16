@@ -1,5 +1,6 @@
 ## 📅 v0.4.11 (unreleased)
 
+- You can now mark channels as the "primary panel" in the web client's sidebar, which makes sessions a secondary panel.
 - Restarting or updating the server no longer drops running agent turns: it waits up to three minutes for them to finish, and a turn still running then resumes on the new server with a restart notice.
 - Channel leads can now give a request a short action that states what they need from you. It stays visible in an amber box below the message, even when the message is collapsed, and is what the sidebar preview and push notification show.
 - A channel now keeps every open request until it's answered: tap one of its suggested replies, reply to it, or press its new **Resolve** button to settle it without replying. Posting something else no longer closes it, and an agent can withdraw its own request once it no longer applies.
