@@ -138,7 +138,7 @@ describe("TerminalRuntime errors", () => {
     });
     const error = spyOn(console, "error").mockImplementation(() => {});
     onTestFinished(() => error.mockRestore());
-    const ws = new FakeServerSocket(1);
+    const ws = new FakeServerSocket();
     manager.attach(toTerminalPeer(ws), "client-1", 80, 24, "/nonexistent");
 
     expect(ws.controlMessages).toEqual([
@@ -149,8 +149,8 @@ describe("TerminalRuntime errors", () => {
 
   test("rejecting a terminal over the limit explains why", () => {
     const { manager, createWs } = createHarness();
-    for (let i = 0; i < 10; i++) manager.attach(toTerminalPeer(createWs(i)), `c${i}`);
-    const ws = createWs(99);
+    for (let i = 0; i < 10; i++) manager.attach(toTerminalPeer(createWs()), `c${i}`);
+    const ws = createWs();
     manager.attach(toTerminalPeer(ws), "extra");
 
     expect(ws.controlMessages).toEqual([
@@ -168,7 +168,7 @@ describe("TerminalRuntime errors", () => {
         exited: Promise.reject(new Error("lost")),
       }),
     });
-    const ws = new FakeServerSocket(1);
+    const ws = new FakeServerSocket();
     manager.attach(toTerminalPeer(ws), "client-1");
     await Bun.sleep(10);
 

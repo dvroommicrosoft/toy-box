@@ -324,7 +324,7 @@ async function deliver(
     drain.phase === "frozen" ||
     (drain.phase === "draining" && !create && !executions.has(sessionId))
   ) {
-    await recordInterruption({ sessionId, interrupted: false, messages: [normalizedMessage] });
+    await recordInterruption({ sessionId, interrupted: false, messages: [message] });
     return {
       disposition: "queued" as const,
       waitForCompletion: async (): Promise<SessionCompletion> => ({ status: "timed_out" }),

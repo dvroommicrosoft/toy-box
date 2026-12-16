@@ -79,7 +79,6 @@ function makeSession() {
     rename: async () => true,
     send,
     disconnect: async () => {},
-    rewind: async () => {},
   };
   return { connection, send, finish: () => emit({ type: "end", reason: "idle" }) };
 }
@@ -92,11 +91,11 @@ function restartedServer() {
   if (drain) drain.phase = "running";
 }
 
-function sentSystemTypes(send: ReturnType<typeof makeSession>["send"], from = 0) {
+function sentSystemLabels(send: ReturnType<typeof makeSession>["send"], from = 0) {
   return send.mock.calls
     .slice(from)
     .map(([message]) => message)
-    .flatMap((message) => (message.role === "system" ? [message.content.type] : []));
+    .flatMap((message) => (message.role === "system" ? [message.content.label] : []));
 }
 
 describe("Draining sessions", () => {
@@ -125,7 +124,7 @@ describe("Draining sessions", () => {
     restartedServer();
     const sent = handles[0]!.send.mock.calls.length;
     await resumeInterruptedSessions();
-    expect(sentSystemTypes(handles[0]!.send, sent)).toEqual(["server_restarted"]);
+    expect(sentSystemLabels(handles[0]!.send, sent)).toEqual(["Server restarted"]);
     expect(
       (await getSessionSnapshot(sessionId)).queuedMessages.map(({ content }) => content),
     ).toEqual(["Then this"]);
@@ -146,7 +145,7 @@ describe("Draining sessions", () => {
     expect(handles[0]!.send).toHaveBeenCalledWith(
       expect.objectContaining({ role: "user", content: "While draining" }),
     );
-    expect(sentSystemTypes(handles[0]!.send)).toEqual([]);
+    expect(sentSystemLabels(handles[0]!.send)).toEqual([]);
   });
 });
 
@@ -190,6 +189,6 @@ describe("Resuming a Channel lead", () => {
     const sent = handles[0]!.send.mock.calls.length;
     await resumeInterruptedSessions();
 
-    expect(sentSystemTypes(handles[0]!.send, sent)).toEqual(["server_restarted"]);
+    expect(sentSystemLabels(handles[0]!.send, sent)).toEqual(["Server restarted"]);
   });
 });

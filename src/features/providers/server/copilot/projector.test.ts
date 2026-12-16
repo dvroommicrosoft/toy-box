@@ -961,7 +961,7 @@ describe("projector", () => {
 
   describe("streaming: session events", () => {
     test("projects persisted content-filter refusals after their message and through replay", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const events = [
         sdkEvent({
           type: "session.usage_record",

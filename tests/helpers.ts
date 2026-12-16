@@ -14,7 +14,7 @@ export async function replayCopilotHistory(sessionId: string, events: SdkSession
 /** Load a committed session fixture (raw SDK events, one JSON object per line). */
 export async function loadSessionFixture(name: string): Promise<SdkSessionEvent[]> {
   const url = new URL(`./fixtures/${name}.jsonl`, import.meta.url);
-  const text = await Bun.file(url.pathname).text();
+  const text = await Bun.file(Bun.fileURLToPath(url)).text();
   return text
     .trim()
     .split("\n")

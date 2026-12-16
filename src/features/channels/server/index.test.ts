@@ -50,6 +50,7 @@ const { RefusalError } = await import("@/shared/server/http");
 const { getWorker } = await import("@workers/server");
 const { deleteSessionActivity, setSessionActivity } =
   await import("@sessions/server/state/activity");
+const { setSessionProvider } = await import("@sessions/server/state/sessions");
 const workspaceEvents = await import("@workspace/server/events");
 const { ChannelDatabase } = await import("./database");
 const {
@@ -1041,7 +1042,7 @@ test("compact and full reads share paging and keep agent attachments as paths", 
 test("the user's resolution wakes the lead once", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Resolve", ...CHANNEL_DEFAULTS });
-  const deliver = runtime.deliverSessionMessage;
+  const deliver = runtime.deliverSystemMessage;
   const asked = await postChannelMessage(
     { id: "asked", channelId: channel.id, content: "Long report.", action: "Approve the release?" },
     { type: "agent", agentId: channel.id },
@@ -1052,7 +1053,9 @@ test("the user's resolution wakes the lead once", async () => {
   await resolve();
   expect((await channels.getChannel(channel.id))?.requestSequence).toBeNull();
   expect(deliver).toHaveBeenCalledWith(channel.id, {
-    systemMessage: { type: "channel_message", senderName: "the user" },
+    label: "Message from the user",
+    prompt: expect.stringContaining("Call `read_channel`"),
+    coalesceKey: "channel_message",
     immediate: true,
   });
   await resolve();
@@ -1418,7 +1421,7 @@ test("a wake that can't start an agent fails its turn once, and a retry wakes it
   const channel = await createStoredChannel(channels, { name: "Unstarted", ...CHANNEL_DEFAULTS });
   const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
   await setSessionProvider(channel.id, { id: "copilot" });
-  runtime.deliverSessionMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
+  runtime.deliverSystemMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
   const logged = spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => logged.mockRestore());
   const user = { type: "user" } as const;
@@ -1440,7 +1443,7 @@ test("a wake that can't start an agent fails its turn once, and a retry wakes it
     text: "Could not find `copilot` on PATH.",
   });
 
-  const deliver = runtime.deliverSessionMessage.mockResolvedValue({
+  const deliver = runtime.deliverSystemMessage.mockResolvedValue({
     disposition: "started",
     waitForCompletion: async () => ({ status: "completed" }),
   });
@@ -1448,7 +1451,9 @@ test("a wake that can't start an agent fails its turn once, and a retry wakes it
   expect(deliver).toHaveBeenCalledTimes(2);
   expect(await retryChannelAgent(channel.id, channel.id)).toBe(true);
   expect(deliver).toHaveBeenLastCalledWith(channel.id, {
-    systemMessage: { type: "channel_message", senderName: "the user" },
+    label: "Message from the user",
+    prompt: expect.stringContaining("Call `read_channel`"),
+    coalesceKey: "channel_message",
     immediate: true,
   });
   expect((await channels.getAgent(channel.id))?.seenThrough).toBe(0);
@@ -1471,7 +1476,7 @@ test("a push event the lead can't receive fails its turn naming the lost event",
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Pushed", ...CHANNEL_DEFAULTS });
   await setSessionProvider(channel.id, { id: "copilot" });
-  runtime.deliverSessionMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
+  runtime.deliverSystemMessage.mockRejectedValue(new Error("Could not find `copilot` on PATH."));
   const logged = spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => logged.mockRestore());
   const failed = Promise.withResolvers<void>();
@@ -1515,7 +1520,7 @@ test("an agent whose first start failed shows why, and its next wake starts it i
     text: missing.message,
   });
 
-  const deliver = runtime.deliverSessionMessage.mockRejectedValue(new Error("Session not found."));
+  const deliver = runtime.deliverSystemMessage.mockRejectedValue(new Error("Session not found."));
   await postChannelMessage(
     { channelId: channel.id, id: "hello", content: "Are you there?" },
     { type: "user" },

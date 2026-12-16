@@ -129,7 +129,7 @@ test("reading answers the user's cursor, and bookmarks map their verbs to idempo
 
 test("resolving answers 204, records the user's reason once, and ignores what isn't open", async () => {
   const { channel, channels } = await openChannel();
-  const deliver = spyOn(sessionRuntime, "deliverSessionMessage").mockResolvedValue({
+  const deliver = spyOn(sessionRuntime, "deliverSystemMessage").mockResolvedValue({
     disposition: "started",
     waitForCompletion: async () => ({ status: "completed" }),
   });
@@ -305,12 +305,15 @@ test("member models answer the member's provider with its choices, uncached", as
     { id: "gpt-5.5", name: "GPT-5.5", provider: "copilot" },
     { id: "sonnet", name: "Sonnet", provider: "claude" },
   ]);
-  const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+  const agent = channelAgent(channel.id, "builder", "Builder");
+  const { member } = await channels.createMember({
+    ...agent,
+    metadata: { seenThrough: 0, model: { provider: "claude", name: "sonnet" } },
+  });
   onTestFinished(() => {
     catalog.mockRestore();
     deleteSessionActivity(member.id);
   });
-  await channels.updateMember(member.id, { model: { provider: "claude", name: "sonnet" } });
   const response = await call(MemberModelsRoute, { channelId: channel.id, agentId: member.id });
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.json()).toEqual({
@@ -344,7 +347,7 @@ test("domain refusals keep their meaning on the wire", async () => {
 
 test("a peer lead's message wakes the lead, naming the sender's channel and server", async () => {
   const { channel } = await openChannel();
-  const deliver = spyOn(sessionRuntime, "deliverSessionMessage").mockResolvedValue({
+  const deliver = spyOn(sessionRuntime, "deliverSystemMessage").mockResolvedValue({
     disposition: "started",
     waitForCompletion: async () => ({ status: "completed" }),
   });
@@ -361,13 +364,9 @@ test("a peer lead's message wakes the lead, naming the sender's channel and serv
     [
       channel.id,
       {
-        systemMessage: {
-          type: "channel_lead_message",
-          channelId: "apple",
-          channelName: "Apple",
-          server: "Studio",
-          content: "Which branch?",
-        },
+        label: "Message from the lead of Apple on Studio",
+        body: "Which branch?",
+        prompt: expect.stringContaining('(channelId "apple") on "Studio"'),
         immediate: true,
       },
     ],
