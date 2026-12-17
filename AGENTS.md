@@ -106,7 +106,7 @@ When several agents share this working tree, as in a Toy Box channel:
 
 ## Policies
 
-Generated from the aitools policies for toybox (server @ 322a080, instance @ 23837a8, system @ 03d7778); change them there, not here. Every rule applies to every task unless it names a task type or label. When two rules conflict, the higher layer wins.
+Generated from the aitools policies for toybox (server @ 322a080, instance @ 5c2ad9c, system @ 03d7778); change them there, not here. Every rule applies to every task unless it names a task type or label. When two rules conflict, the higher layer wins.
 
 ### Server (toybox)
 

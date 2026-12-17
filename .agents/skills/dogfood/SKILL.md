@@ -16,10 +16,10 @@ Run Toy Box dogfooding scenarios after significant changes and report pass/fail 
 
 2. Start local runtime and browser sessions:
 
-- Run `bun dev`.
+- Run `HOME=$(mktemp -d) bun --bun vite dev --port 3101`; never use port 3100, the owner's own server, or `bun dev`, which binds it.
 - Open at least two sessions:
-  - `playwright-cli --session tabA open http://localhost:3100`
-  - `playwright-cli --session tabB open http://localhost:3100`
+  - `playwright-cli --session tabA open http://localhost:3101`
+  - `playwright-cli --session tabB open http://localhost:3101`
 - Add a `mobile` session when layout or visibility flows changed.
 
 3. Run scenario checks:

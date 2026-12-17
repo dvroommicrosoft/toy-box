@@ -3,10 +3,10 @@
 ## Setup
 
 1. Start app:
-   - `bun dev`
+   - `HOME=$(mktemp -d) bun --bun vite dev --port 3101` (never port 3100, the owner's own server)
 2. Open one or more browser sessions:
-   - `playwright-cli --session tabA open http://localhost:3100`
-   - `playwright-cli --session tabB open http://localhost:3100`
+   - `playwright-cli --session tabA open http://localhost:3101`
+   - `playwright-cli --session tabB open http://localhost:3101`
 
 Use separate session names (`tabA`, `tabB`, `mobile`) to emulate multiple clients.
 
@@ -35,7 +35,7 @@ playwright-cli close-all
 
 ## Typical Workflow
 
-1. `playwright-cli --session test open http://localhost:3100`
+1. `playwright-cli --session test open http://localhost:3101`
 2. `playwright-cli --session test snapshot`
 3. Interact using refs from snapshot output.
 4. Snapshot again and verify expected state.
