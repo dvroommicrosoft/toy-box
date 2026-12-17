@@ -18,7 +18,7 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
 
 - **Multi-pane workspace:** Open up to four sessions, local files, artifacts, apps, terminals, or agent-provided canvases together, with live previews and an adaptive mobile layout.
 
-- **Screen sharing:** View and control the host's displays and windows from any client, and let agents put a running app in front of you as a channel's preview. macOS only.
+- **Screen sharing:** View and control the host's displays and windows from any client, and let agents put a running app in front of you as a channel's preview. On macOS, and on Linux over X11 (see [Linux Servers and Cloud VMs](#linux-servers-and-cloud-vms)).
 
 - **Multi-agent orchestration:** Delegate parallel work to child sessions and use the floating Hyper workspace for a dedicated orchestration thread.
 
@@ -123,4 +123,4 @@ systemctl --user enable --now toy-box
 sudo loginctl enable-linger "$USER"
 ```
 
-Then reach it from your other devices with `sudo tailscale serve --bg 3000`, as mentinoed above. `journalctl --user -u toy-box -f` follows its logs.
+Then reach it from your other devices with `sudo tailscale serve --bg 3000`, as mentioned above. `journalctl --user -u toy-box -f` follows its logs.

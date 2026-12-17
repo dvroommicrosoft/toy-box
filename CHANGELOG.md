@@ -1,3 +1,7 @@
+## 📅 v0.4.18 (unreleased)
+
+- New channels now preselect the newest Copilot astra model (`gpt-<version>-astra`) for their lead, or your default model when Copilot offers no astra model. Editing a channel keeps the model it has.
+
 ## 📅 v0.4.17 (12/12/26)
 
 - Every channel now has an inbox: hover over a channel in the sidebar (or the collapsed rail) to see the requests and messages waiting for you, answer them, or send a quick message without leaving what you're doing. Clicking a message's time jumps to it in the channel.
