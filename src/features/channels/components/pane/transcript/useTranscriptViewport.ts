@@ -7,7 +7,7 @@ import {
   useState,
   type SyntheticEvent,
 } from "react";
-import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type ScrollToOptions, type Virtualizer } from "@tanstack/react-virtual";
 import type { ChannelConversationMessage } from "@channels/model";
 import { preferredScrollBehavior } from "@/shared/utils";
 import { messageRowIndex, type TranscriptRow } from "./transcriptRows";
@@ -61,7 +61,7 @@ export function useTranscriptViewport({
   });
   const followNextPostRef = useRef(false);
   const [jump] = useState(() =>
-    createMessageJump(virtualizer, (sequence) =>
+    createMessageJump(settlingScroll(virtualizer), (sequence) =>
       messageTarget(virtualizer.scrollElement, sequence),
     ),
   );
@@ -157,12 +157,58 @@ function estimatedRowHeight(row: TranscriptRow): number {
   }
 }
 
+type SettlingScrollOptions = ScrollToOptions & { onSettled?: (reached: boolean) => void };
+
+/** The scroll commands a jump issues, each reporting when it settles. */
+interface SettlingScroll {
+  scrollToIndex: (index: number, options?: SettlingScrollOptions) => void;
+  scrollToOffset: (offset: number, options?: SettlingScrollOptions) => void;
+  cancelScroll: () => void;
+}
+
+/**
+ * Stands in for TanStack Virtual 3.20's `onSettled`, which the npm proxy the owner installs from
+ * doesn't serve yet: a command settles once the offset rests for a few frames, and a later command
+ * or cancel replaces it. Delete it once @tanstack/react-virtual is 3.14.34 or newer.
+ */
+export function settlingScroll(virtualizer: Virtualizer<HTMLDivElement, Element>): SettlingScroll {
+  let command = 0;
+  function settle(onSettled?: (reached: boolean) => void) {
+    const id = ++command;
+    if (!onSettled) return;
+    let offset = virtualizer.scrollOffset;
+    let restingFrames = 0;
+    let frames = 0;
+    const check = () => {
+      if (id !== command) return onSettled(false);
+      const next = virtualizer.scrollOffset;
+      restingFrames = next === offset && !virtualizer.isScrolling ? restingFrames + 1 : 0;
+      offset = next;
+      // A scroll that never rests still lands somewhere; the jump checks where.
+      if (restingFrames >= 3 || ++frames >= 120) onSettled(true);
+      else requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  }
+  return {
+    scrollToIndex: (index, { onSettled, ...options } = {}) => {
+      virtualizer.scrollToIndex(index, options);
+      settle(onSettled);
+    },
+    scrollToOffset: (offset, { onSettled, ...options } = {}) => {
+      virtualizer.scrollToOffset(offset, options);
+      settle(onSettled);
+    },
+    cancelScroll: () => {
+      command++;
+      virtualizer.cancelScroll();
+    },
+  };
+}
+
 /** Only the latest jump can resume from history or highlight a message on arrival. */
 export function createMessageJump(
-  virtualizer: Pick<
-    Virtualizer<HTMLDivElement, Element>,
-    "scrollToIndex" | "scrollToOffset" | "cancelScroll"
-  >,
+  virtualizer: SettlingScroll,
   locate: (sequence: number) => ReturnType<typeof messageTarget>,
 ) {
   let destination: { sequence: number; index: number; behavior: "smooth" | "instant" } | undefined;

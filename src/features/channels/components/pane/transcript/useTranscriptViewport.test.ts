@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, onTestFinished, test } from "bun:test";
 import { transcriptRows } from "./transcriptRows";
-import { createMessageJump } from "./useTranscriptViewport";
+import { createMessageJump, settlingScroll } from "./useTranscriptViewport";
 
 const rows = transcriptRows(
   [1, 2, 3].map((sequence) => ({
@@ -101,4 +101,41 @@ test("taking over during a history load or scroll leaves no tint or retry", () =
   resume();
   expect(scrolls).toHaveLength(1);
   expect(highlights).toEqual([]);
+});
+
+test("a scroll settles once its offset rests, and a later command replaces it", () => {
+  const frames: Array<() => void> = [];
+  Object.assign(globalThis, {
+    requestAnimationFrame: (callback: () => void) => frames.push(callback),
+  });
+  onTestFinished(() => {
+    delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+  });
+  const virtualizer = {
+    scrollOffset: 0,
+    isScrolling: false,
+    scrollToIndex: () => {},
+    scrollToOffset: () => {},
+    cancelScroll: () => {},
+  };
+  const scroll = settlingScroll(virtualizer as unknown as Parameters<typeof settlingScroll>[0]);
+  const settled: boolean[] = [];
+  const runFrames = (count: number) => {
+    for (let i = 0; i < count; i++) frames.shift()?.();
+  };
+
+  scroll.scrollToIndex(2, { onSettled: (reached) => settled.push(reached) });
+  virtualizer.scrollOffset = 200;
+  virtualizer.isScrolling = true;
+  runFrames(2);
+  virtualizer.isScrolling = false;
+  runFrames(2);
+  expect(settled).toEqual([]);
+  runFrames(1);
+  expect(settled).toEqual([true]);
+
+  scroll.scrollToOffset(400, { onSettled: (reached) => settled.push(reached) });
+  scroll.cancelScroll();
+  runFrames(1);
+  expect(settled).toEqual([true, false]);
 });
