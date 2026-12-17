@@ -3,6 +3,7 @@ import {
   areModelConfigurationsEqual,
   modelConfiguration,
   formatReasoningEffort,
+  newestAstraModel,
   normalizeModelConfiguration,
   parseSerializedModelConfiguration,
   type ContextTier,
@@ -174,5 +175,25 @@ describe("model configuration", () => {
     expect(
       areModelConfigurationsEqual(configuration, { ...configuration!, contextTier: "default" }),
     ).toBe(false);
+  });
+});
+
+describe("newestAstraModel", () => {
+  const catalogModel = (id: string, provider = "copilot"): Model => ({ id, name: id, provider });
+
+  test("picks the highest astra version, comparing versions numerically", () => {
+    const catalog = [
+      catalogModel("auto"),
+      catalogModel("gpt-6.3-astra"),
+      catalogModel("gpt-6.10-astra"),
+      catalogModel("gpt-6-astra"),
+      catalogModel("gpt-7-sol"),
+      catalogModel("gpt-9-astra", "codex"),
+    ];
+    expect(newestAstraModel(catalog)).toEqual({ provider: "copilot", name: "gpt-6.10-astra" });
+  });
+  test("returns null without a Copilot astra model, so callers keep their default", () => {
+    expect(newestAstraModel([catalogModel("auto"), catalogModel("gpt-6.3-sol")])).toBeNull();
+    expect(newestAstraModel([])).toBeNull();
   });
 });

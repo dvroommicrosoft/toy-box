@@ -129,6 +129,28 @@ export function normalizeModelConfiguration(
   return modelConfiguration(model, configuration);
 }
 
+const ASTRA_MODEL_ID = /^gpt-(\d+(?:\.\d+)*)-astra$/;
+
+/** The highest-versioned Copilot `gpt-<version>-astra` model's configuration, if any. */
+export function newestAstraModel(models: readonly Model[]): ModelConfiguration | null {
+  let newest: { model: Model; version: number[] } | null = null;
+  for (const model of models) {
+    const match = model.provider === "copilot" ? ASTRA_MODEL_ID.exec(model.id) : null;
+    if (!match) continue;
+    const version = match[1].split(".").map(Number);
+    if (!newest || compareVersions(version, newest.version) > 0) newest = { model, version };
+  }
+  return newest ? modelConfiguration(newest.model) : null;
+}
+
+function compareVersions(a: readonly number[], b: readonly number[]): number {
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
 export function formatReasoningEffort(reasoningEffort: string) {
   return reasoningEffort
     .replace(/^xhigh$/i, "Extra High")

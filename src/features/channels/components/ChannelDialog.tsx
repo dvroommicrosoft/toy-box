@@ -10,7 +10,11 @@ import {
 import { ChannelAvatar } from "@channels/components/ChannelAvatar";
 import { channelMutations } from "@channels/mutations";
 import { ModelConfigurationPicker } from "@providers/components/ModelPicker";
-import { areModelConfigurationsEqual, type ModelConfiguration } from "@providers/model";
+import {
+  areModelConfigurationsEqual,
+  newestAstraModel,
+  type ModelConfiguration,
+} from "@providers/model";
 import { useModels } from "@providers/useModels";
 import { Button } from "@/shared/ui/button";
 import {
@@ -45,7 +49,8 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
   const edit = useMutation(channelMutations.edit());
   const { isPending, error } = channel ? edit : create;
   const { models, defaultModel } = useModels(channel?.model.provider);
-  const effectiveModel = model ?? defaultModel;
+  // `model` starts as an edited Channel's stored model, so the fallbacks only seed a new Channel.
+  const effectiveModel = model ?? newestAstraModel(models) ?? defaultModel;
   const nextName = name.trim();
   const nextPurpose = purpose.trim();
   const input = channel

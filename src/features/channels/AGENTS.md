@@ -141,6 +141,8 @@ user's behalf.
 ### Audience
 
 - Create a Channel and its lead together, then start the lead. List, read, and delete Channels.
+  The create dialog preselects the newest Copilot `gpt-<version>-astra` model for the lead, else
+  the workspace default model.
 - The user edits the name, purpose, and lead model, and a user purpose change wakes the lead. The
   lead edits the name, purpose, directory, preview, and avatar with `update_channel`. A directory
   is optional, and Channels records one without creating it.
