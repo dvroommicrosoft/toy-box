@@ -101,3 +101,63 @@ When several agents share this working tree, as in a Toy Box channel:
 - Stay focused. Diagnose a bug found along the way and log it in the channel's findings artifact instead of fixing it, unless the change can't ship without it.
 - Report evidence, not claims: `bun run domain diff` for the change's size, contracts (subsystem contracts included), nouns, and verbs, plus before-and-after request and event counts for a hot path it touches and the entry bundle size when client definitions change.
 - Run the tests for the features you touched instead of the full suite. Before committing, the coordinator runs the full suite and reads the whole diff once.
+
+<!-- aitools:policies:begin -->
+
+## Policies
+
+Generated from the aitools policies for toybox (server @ 322a080, instance @ 23837a8, system @ 03d7778); change them there, not here. Every rule applies to every task unless it names a task type or label. When two rules conflict, the higher layer wins.
+
+### Server (toybox)
+
+- **Repo checks:** Run `bun run check` (format, lint, typecheck) and `bun run test` in your worktree and attach their output.
+- **Toy Box repo:** Follow AGENTS.md, read the installed package's types or docs before using any library API, and stay inside the paths your task names.
+- **Toy Box setup:** Install lockfile dependencies without asking; system-wide changes (Homebrew, global installs, Bun or Node version, sudo) need approval.
+- **Toy Box dependency refresh** (label `dependencies`): Pick only versions published 14+ days ago, and show the lockfile installs from packagefeedproxy.microsoft.io/npm on a clean cache before submitting.
+- **UI design mocks** (label `ui`): Before building, attach small offline HTML mocks to the mock step and request the owner's approval on it; build only what they approve.
+- **Auto-accept low-risk tasks:** The server accepts a task when every rubric passed and the agent review approved, unless it is labelled ui.
+- **Land and deliver:** The server merges it into main, fast-forwards the server's checkout and pushes main to GitHub, with no agent.
+
+### Instance
+
+- **Verification:** Tests guard against regressions but are not verification: exercise every change by hand, end to end as a user would, and make that easy to do.
+- **Performance:** Value end-to-end speed of your own loop and of the product: notice what is slow, fix or report it, and delete or simplify tests that do not earn their time.
+- **Responsibility:** You own the project you work in: make focused changes, delete superfluous and dead code, refactor when it pays, keep the design elegant, and never add slop.
+- **The shape of a task:** A strong session plans few, linked build steps and builds a small plan itself; a session whose offer fits the next group keeps it; fresh sessions verify and review.
+- **Self-improvement:** Always look for ways to improve the process you work by, propose them, and generalise each lesson across projects instead of fixing it in one repo.
+- **Parallelize:** Guard against blockers: split a task when that frees other work, and expand then contract when staying compatible would unblock other work or operations.
+- **The loop:** Read the whole packet, plan, work in small verified steps, check every criterion yourself, propose a policy fix for any gap you hit, then submit.
+- **Ask or proceed:** Make small choices yourself, raise significant reversible ones as non-blocking questions, and block only when a wrong guess is costly to undo.
+- **Scope:** Do what the spec needs plus explained cleanups in the area you touch; split independent parts into subtasks and propose anything larger as a new task.
+- **Submission:** Up to five summary bullets, evidence per criterion including what you exercised by hand end to end, every risk you know of, and any policy gap you hit.
+- **Destructive ops:** Deleting data or history, writing outside your worktree (tool caches excepted), publishing, deploying, spending money or changing shared state need approval.
+- **Secrets in aitools:** No secret goes into a task, attachment, policy card or hosted repository; a step that needs a credential is a step for a session on the user's machine.
+- **Secrets:** Never write a secret into code, commits, notes, questions, evidence or logs; read it from the environment, and tell the human at once if you find one exposed.
+- **Progress notes:** Write a note at each milestone and a decision note for each judgment call, so the latest note would serve as a handoff if your session died now.
+- **When stuck:** After two failed approaches to the same obstacle, stop and ask if an answer would unblock you, or else release with a handoff saying exactly what failed.
+- **Merge to live:** A commit on main should be the deployed build within 20 minutes; a failing or slow deploy check is a P1 to fix, not to wait out.
+- **Where work runs:** Require `capabilities: local` only for work that needs the owner's machine (credentials, Azure, keychain, browser profile, checkout); all else, tests and builds above all, runs remote.
+- **Testing** (feature and bug tasks): Every behaviour change ships with a test that fails without it; tests guard regressions and must earn their run time, but never replace exercising the change.
+- **Failing gates:** Run command gates yourself before submitting, fix the cause when one fails, and never weaken a test, gate or check to make it pass.
+- **Review standards:** Every changed line serves the task or is an explained cleanup where it touches, follows local conventions, handles errors, and leaves no slop or debug output.
+- **Worktrees:** In your own git worktree on a branch named `<type>/T-<n>-<slug>`, recorded as artifacts before your first commit, and never on the default branch.
+- **Commits:** One logical change per commit, an imperative subject under 72 characters, the reason in the body, and a `Task: T-<n>` trailer.
+- **Docs** (feature and bug tasks): Update docs with the behaviour: document every user-facing command, flag, key, API or output you add or change, and delete any known-gap note it closes.
+- **Writing docs** (label `docs`): Write for someone new to the project, lead with what it does and the command to run, verify every command and key you mention, and cut what does not help.
+- **Dependencies:** Only when the standard library and existing dependencies cannot do it in reasonable code, after a question naming the package, licence, size and alternative.
+
+### System
+
+- **Asking the owner:** Ask with task_ask (or agent_report when you hold no task), never with the harness's own question tool and never by waiting at a prompt.
+- **When a tool call is refused:** Do not wait or work around it; tell the tracker exactly what was refused and what you need (task_ask, or agent_report), then do what you can.
+- **Working a task and handing it in:** Work your checklist in order, push ait/T-n to the hosted origin (with no hosted origin, record your worktree) and submit with evidence for every criterion.
+- **One task at a time:** Hold one task at a time; when context is nearly used, write a handoff note, task_release with reason handoff, and stop claiming.
+
+### Commands and paths the toybox cards name
+
+- Set up a fresh worktree with `sh .devcontainer/install.sh` (seeds the vendored stub in `.devcontainer/motion-plus/`, then `bun install --frozen-lockfile`); no `MOTION_TOKEN` is needed.
+- Run `bun fmt`, then `bun run check` and `bun run test`; attach `bun run domain diff` for a change to a shared tree or an export.
+- `bun.lock` changes only when the task adds a dependency. A dependency refresh uses `bun update --minimum-release-age=1209600 <pkg>` and installs the final lockfile with `BUN_CONFIG_REGISTRY=https://packagefeedproxy.microsoft.io/npm/` and an empty `BUN_INSTALL_CACHE_DIR`.
+- Never run `bun run restart` or anything on port 3100: that is the owner's own server.
+
+<!-- aitools:policies:end -->
