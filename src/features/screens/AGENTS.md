@@ -18,8 +18,10 @@ one once it's drawn. Other subsystems reach Screens through:
   with `createScreenPane`. Agents only find and show screens. Automation belongs to provider
   computer-use tools and playwright-cli.
 - **Workspace**, whose Browse command opens `ScreenBrowserDialog`.
-- **The CLI build**, which embeds the helper only on macOS. The binary extracts its copy once per
-  version, and on any other platform Screens refuses with its macOS requirement.
+- **The CLI build**, which embeds the backend on macOS and Linux. The binary extracts its copy once
+  per version, and on any other platform Screens refuses with its requirement.
+- **Startup**, which on a Linux host with no display starts an Xvfb for agents and sets `DISPLAY`,
+  so the browsers and apps they run headed show up as screens.
 - **Native apps**, which list screens and fetch thumbnails from `/api/v1/screens`, then view and
   control them over the same socket as the browser.
 
@@ -27,176 +29,62 @@ one once it's drawn. Other subsystems reach Screens through:
 
 Screens costs nothing until someone uses it. Each lifetime lives inside the one before it:
 
-- The **runtime** (`server/runtime.ts`) is the server's registry of captures,
-  their viewers and the one viewer in control. It exists from server startup and
-  survives development reloads, so changes to it or the helper take effect after a
-  server restart. On its own it holds nothing and starts nothing.
-- The **helper** is the one native process that captures screens, takes thumbnails
-  and sends input. The runtime starts it on first use, when the screen browser lists
-  screens, an agent calls `list_screens` or a viewer connects, then keeps it
-  running, idle, between uses. When the server stops or Vite restarts,
-  `server/startup.ts` closes the runtime: viewers close and reconnect, and the
-  helper releases held input and exits. A resize or control release the helper refuses is sent
-  to the capture's viewers as an `error` message, not only logged. If the helper fails, its captures end and
-  the next use starts another. In development, starting it first compiles the
-  source if it changed since the last build.
-- A **capture** is one ScreenCaptureKit stream for one screen, shared by everyone
-  viewing it. Its first viewer opens it, resolving the screen's ID anew, and its
-  last viewer stops it on leaving. It ends early when its display or window goes
-  away.
-- A **viewer** is one socket, held by one visible canvas: a screen pane or the
-  hover preview. It stays open while its pane is visible and the page is in the
-  foreground, so hiding the pane, switching tabs or locking a phone closes it. A
-  dropped socket reconnects unless its screen ended, and a client that vanishes
-  without closing is detached by the WebSocket ping within 30 seconds.
+- The **runtime** is a process value that survives development reloads and holds nothing on its own.
+- The **backend** is the one native process that lists, captures, and sends input: Swift on macOS
+  (`backends/macos/`) and Rust over X11 on Linux (`backends/linux/`), answering the same commands. It
+  starts on first use, stays idle between uses, and closes with the server. When it fails, its
+  captures end and the next use starts another. A resize or control release it refuses is sent to
+  the capture's viewers as an `error` message, not only logged.
+- A **capture** is one stream for one screen, shared by everyone viewing it. Its first viewer opens
+  it and its last viewer stops it, and it ends early when its display or window goes away.
+- A **viewer** is one socket held by one visible canvas, either a pane or a hover preview. Hiding
+  the pane or backgrounding the page closes it, and a dropped viewer reconnects unless its screen
+  ended.
 
 The screen browser never opens a capture. Each time it opens, every card loads a fresh thumbnail,
 and the server caches nothing. macOS pauses capture while the host is locked and resumes it on
 unlock.
 
+On Linux, every local X display is listed, each on its own connection, so one going away ends only
+its own captures. X Damage says what changed, and only that is read back, resized, and compared.
+An XWayland server, such as WSLg's, lists its windows but no display, since its root draws nothing.
+Without a window manager's `_NET_CLIENT_LIST`, as under WSLg, each app's window is the one marked
+`WM_STATE`, inside the frame a window manager wrapped it in. WSLg's window manager ignores requests to
+activate a window and undoes focus that X clients set, so control there likely works only on the
+window already active in Windows. WSLg itself hasn't been verified on a Windows machine yet.
+
 ## Control
 
 One viewer at a time controls the host, and no key or button stays held after control ends: blur,
-disconnect, a paused capture, release, and the helper exiting all let go. Taking control raises the
+disconnect, a paused capture, release, and the backend exiting all let go. Taking control raises the
 exact window, and its input stops once the window's app loses focus. This is trusted-owner access to
 the host, not a sandbox.
 
 macOS grants Screen Recording, for listing, thumbnails, and capture, and Accessibility, for raising
-windows and sending input, to the app that launches Toy Box, such as Terminal or Conduit.
+windows and sending input, to the app that launches Toy Box, such as Terminal or Conduit. X11 asks
+for nothing: any client of a display can capture it and send it input through XTest. Physical keys
+assume the evdev keycodes Xorg, Xvfb and XWayland use, and text the keymap lacks borrows spare
+keycodes until the next text or release, then tells the focused app to reread the keymap, since
+XKB clients such as Chromium get no notice of a core remap. Chromium reads a keysym as one 16-bit character, so it can't
+receive emoji or other characters outside the Basic Multilingual Plane as typed text on X11.
 
 ## Changing it safely
 
-One viewer controls the host. Taking control releases held input and raises the
-exact window; a display neither activates an app nor requires foreground identity.
-Window input fails if its app loses focus. Input maps through the latest frame
-to the current window bounds, including during resize. Blur, disconnect, capture
-suspension and explicit release release held input, as does the helper exiting.
-This is trusted-owner host access, not an application sandbox or auth boundary.
-The shared socket gateway refuses cross-origin browser pages and admits native
-clients, which send no Origin.
-
-`useScreen` owns each visible canvas's connection and renderer. Its status is
-connecting until a frame is drawn, then live, paused or ended; the pane shows the
-shared `PaneMessage` for every status but live, and Try again reconnects an ended
-screen. `useScreenKeyboard` sends desktop keys, paste and composition, and its
-hidden textarea brings up a phone's keyboard. `useScreenPointer` routes pointer input.
-Pinch zooms the local view in every mode, and pan does too while viewing; in
-control, one-finger touch, mouse, pen and scroll reach the host. A touch waits for
-lift, 10 CSS pixels of movement or 150 ms before pressing. A second finger before
-then selects local pinch/pan until all fingers lift; after it, the finger is ignored.
-Cancelling a waiting touch sends nothing; cancelling a press releases it.
-Safari gesture events are ignored while pointers are down.
-macOS lock suspends capture until the host is unlocked.
-
-## Media and ownership
-
-Native code owns capture, geometry, JPEG encoding and OS input. The runtime owns
-captures, delivery and control. The browser paints frames and acknowledges them
-after drawing. The binary embeds the helper as one executable and extracts it once
-per version, by content hash; permissions belong to the app launching Toy Box.
-The server ends the helper by closing its stdin, so it answers what it was sent and
-releases held input before exiting; its open pipes would otherwise keep the server
-running. It ignores a terminal's Ctrl+C, which reaches the server's whole process
-group, and its stdin also closes whenever the server process ends.
-The helper runs commands (start, resize, stop, focus, input, release) one at a time, in
-the order sent. Lists and thumbnails touch no capture or held input, so they run
-alongside, and a screen picked from the browser never waits behind its thumbnails.
-A stream that stops before it finishes starting fails its start, so one broken
-capture never stalls the commands queued behind it. macOS's capture service tells
-clients apart by executable path, so only one helper per path can capture at a
-time: a second server from the same checkout has its streams interrupted.
-Accessibility is used only to match and raise a window for human control.
-
-Frames and thumbnails are JPEG, the only format macOS encodes fast enough for live
-frames; formats that keep transparency measured 4–20× slower. A window's rounded
-corners are its shape: when a window's geometry changes, the helper measures their
-radius from how much of the frame's first row is see-through and sends it with every
-frame, and viewers erase the corners after drawing, so their own background shows
-there in either theme. Anything else see-through flattens to white, the JPEG
-encoder's fastest path; flattening onto any other color measured 2–3.5 ms slower
-per frame. Thumbnails skip the radius: at card size a window's corners are a few
-pixels, mostly under the card's own rounding.
-
-Packets contain two 32-bit big-endian lengths, JSON metadata, then the JPEG bytes
-of a frame or thumbnail reply. The runtime forwards frame packets to viewers
-unchanged and serves a thumbnail's bytes as they arrived.
-All screens use 30 fps and JPEG quality 0.7. Frames fit the largest size a capture's
-viewers have given, in device pixels with zoom included, up to 3840x2400 and never past
-the native backing scale. Viewers without a size count only while no viewer has one, so
-a capture with no sized viewer runs at full size and an unsized viewer joining a phone's
-screen doesn't refit it. Viewers give their size in the socket URL as each socket
-connects, so a capture's first frame fits them, and send `resize` when it changes. The
-browser sends a change 150 ms after its canvas stops changing, since panes animate into
-place, and its first frame can come at a pane's size mid-animation. It measures the
-canvas's own box and transform, so an ancestor's animation doesn't shrink frames and a
-pinch sharpens them. A canvas with no area gives no size. Local zoom stops where the
-largest frame would be one pixel per CSS pixel. The helper replies to a resize once
-macOS applies it, since stopping a stream mid-update can crash macOS's capture service.
-A refused resize is only logged, and frames keep their previous size. Full-frame
-updates cost more bandwidth; regions keep small changes cheap and slow viewers skip to
-the newest image. Bounds follow window resize. Identical pixels send nothing. Changed
-regions align outward to 16-pixel blocks and apply to the latest full frame, never
-another region.
-Unchanged rows use `memcmp`; changed rows extend the bounds already found using
-16-pixel comparisons, rather than locating individual changed pixels.
-On continuous frames, small ScreenCaptureKit dirty bounds narrow the unchanged
-check. Baseline comparison searches those bounds plus the previously sent region,
-so persistent differences and reversions remain correct. Dirty rectangles are
-already in encoded pixels, even for scaled capture. Missing or unusable metadata,
-search bounds over 40%, and discontinuous complete-frame timestamps retain the
-whole-image block scan. Gaps matter: after backpressure, OS damage can omit changes
-from skipped frames. Slow, isolated updates conservatively use that full scan too.
-Changes over 40%, new geometry or resuming capture send a new full frame. An empty region restores
-it. The client redraws its full frame before each region, so skipped updates
-cannot leave stale pixels. Reconnect sends the current full frame before the latest
-region. Three unacknowledged frames per viewer bound delivery without a round-trip
-FPS cap; slow viewers receive only the newest update. Pipe backpressure bounds
-native output.
-
-`bun run src/features/screens/bench/browser.ts test-results/screen-browser.json`
-drives headed native capture with counting peers: 5 seconds static sends nothing,
-ten clicks reach the next frame within 250 ms p95, full-canvas scrolling delivers
-at least 27 fps and at most 1.28 MB/frame at 2560x1600 (about 25% above the measured
-1.02 MB). A 32px spinner stays within 10 KB/frame, as does a second 32px canvas that
-animates without redrawing the main canvas. Both sparse workloads require 27 fps;
-50 ms delayed ACKs still deliver at least 25 fps. This measures frame receipt,
-not browser draw or scanout.
-
-Add `--compare` to time full-image blocks and adaptive dirty bounds on identical
-captured buffers and baselines. It alternates evaluation order and fails on any
-output difference, including unchanged frames and empty baseline restores.
-Comparison mode adds independently changing/reverting patches; it does not take
-native control or test input (`input` is `null`). The normal command retains the
-native-input check.
-
-Add `--display=display:<id>` to capture a listed display instead of the window:
-display damage can be precise even when Chromium's window damage is full-frame.
-The motion byte budget scales by captured pixel area; the other performance
-budgets remain unchanged, and unrelated desktop changes count. Add
-`--compare --stall-ms=350` to deliberately stall every 30 captured frames and
-verify damage coverage through backpressure. This explicitly labeled
-`coverage-stress` mode checks capture errors and output equality, not delivery
-performance. Keep the desktop idle during performance measurements: browser
-chrome and other display activity are captured changes.
-
-The JSON contains `runs`, each with delivery metrics, explicit budget `failures`,
-and native comparison, image conversion/JPEG, pipe write and pixel-copy timing
-distributions per workload. Raw native samples retain search areas, frame
-timestamps, continuity, geometry/resume flags and paired matches. Native CPU is
-measured over the entire capture, including warmups; 100% means one CPU core.
-With `paired: true`, CPU and aggregate comparison time include both detectors, not shipping
-cost; compare `blockComparisonMs` with `adaptiveComparisonMs` instead.
-Failed budget checks still save their reports and fail the command.
-The instrumented helper and its pixel oracle are
-compiled only for benchmarks. Each capture uses its own temporary executable path,
-so it does not interrupt a dev server's existing macOS capture service; normal
-capture has no profiling clocks or algorithm switches.
-
-`bun test src/features/screens/native/pixels.test.ts` compiles the native
-detectors and compares their output for every single-pixel position across
-aligned and unaligned dimensions, padded rows, persistent changes, reversions
-and full-frame baseline resets. It also checks dirty metadata validation, global
-block alignment, gap fallback and adaptive sequences against the pixel oracle.
-It compiles once per content of the Swift sources and `native/build.ts`, into
-`~/Library/Caches/toy-box/screen-native/<hash>/`, which every worktree shares, so
-a deploy whose change leaves them alone skips swiftc.
+- A region always applies to the latest full frame, never to another region, so a viewer that skips
+  frames never shows stale pixels. The backend, the runtime, and every viewer, browser or native,
+  rely on it. Change `model/` together with toy-box-apple.
+- Runtime and backend changes take effect only after a server restart.
+- macOS's capture service tells clients apart by executable path, so a second server from the same
+  checkout interrupts the first one's streams.
+- Prove delivery and change-detection changes with `bench/browser.ts` and
+  `bun test src/features/screens/backends`. On macOS that runs the Swift backend's `--verify`, and
+  on Linux the Rust backend's `cargo test`, both checking the same cases against a per-pixel
+  oracle, plus `linux/x11.test.ts` against Xvfb when it's installed. Building the Rust backend
+  needs cargo, cmake, and nasm on x64.
+- The bench runs only on demand, when a change touches Screens, and fails when a budget does. On
+  Linux it drives a headed Chromium through `playwright-cli` on Xvfb:
+  `npm i -g @playwright/cli`, `playwright-cli install-browser --with-deps chromium`, then
+  `xvfb-run -a -s "-screen 0 1920x1080x24" bun run src/features/screens/bench/browser.ts`.
+- The macOS benchmark build compiles once per content of its sources and `backends/build.ts`, into
+  `~/Library/Caches/toy-box/screen-native/<hash>/`, which every worktree shares, so a deploy whose
+  change leaves them alone skips swiftc.

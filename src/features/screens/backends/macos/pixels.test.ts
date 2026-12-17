@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { cachedScreenBenchmark, SCREEN_NATIVE_SUPPORTED } from "./build";
+import { cachedScreenBenchmark, SCREEN_BACKEND_SUPPORTED } from "../build";
 
-test.skipIf(!SCREEN_NATIVE_SUPPORTED)(
-  "native block and dirty-bound comparisons preserve baseline-relative updates",
+test.skipIf(process.platform !== "darwin" || !SCREEN_BACKEND_SUPPORTED)(
+  "block and dirty-bound comparisons preserve baseline-relative updates",
   async () => {
     const executable = await cachedScreenBenchmark();
     const result = Bun.spawn([executable, "--verify"], { stdout: "ignore", stderr: "pipe" });

@@ -298,6 +298,14 @@ Sessions' tools yet.
 Channel agents see and name everyone by handle, never by agent ID, while ordinary Session tools keep
 IDs except for task owners, and `resolveChannelAgentId` maps either form to the stored ID.
 
+An agent reads forward from its own cursor with `read_channel`. Its first read starts at the latest
+page, so a late member meets the Channel as it stands rather than its whole history, and
+`read_channel_history` reaches anything older without moving the cursor. A search ranks authored
+messages by BM25, OR-ing the query's words as quoted phrases so punctuation never reaches FTS5 as
+syntax, and each match shows the next message as `next` when someone else wrote it, since the reply
+that settles a question rarely repeats its words. A window returns one message and up to five on
+each side in `read_channel`'s shape. Search misses what only system notices or the task list hold.
+
 Agent `read_channel` moves forward from the agent's private `seenThrough` and advances it, so every
 view shares one cursor. It advances only once the tool's result is built, so a failed read leaves
 its messages unread for the next one. The compact default returns what's new and open for the caller,
@@ -381,6 +389,12 @@ One publisher forwards committed detail events and their catalog projections. Th
 projection supplies list snapshots and `channel.upserted` events for messages, reads, and metadata
 edits. Member upserts and deletions patch identity-only catalog members (ID, Channel ID, name,
 avatar) without refetching the list.
+
+An external-content FTS5 index backs history search. It reads authored messages through the
+`channel_message_text` view, so its `rebuild` and its `integrity-check` cover exactly what it
+indexes, and insert and delete triggers keep it in step, including the cascade from a Channel's
+deletion. Messages are never edited, so it needs no update trigger. It's keyed by each message's
+implicit `rowid`, so a schema version that rebuilds `channel_messages` must also rebuild the index.
 
 ## Wire protocol
 
