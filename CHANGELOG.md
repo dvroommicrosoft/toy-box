@@ -5,6 +5,7 @@
 - A channel's blue dot now means there's a message for you, rather than any new activity between its agents.
 - Hovering a session in the sidebar (or a member of a channel) now lets you reply to it right there, without opening it.
 - Channels are now the default list in the sidebar, and the choice between Channels and Sessions is a server setting, so every client follows it.
+- Requests in an inbox keep their own suggested replies and **Resolve** button, and a message typed there answers the newest open request. In the channel itself, a typed message still leaves every request open.
 
 ## 📅 v0.4.16 (12/12/26)
 

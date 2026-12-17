@@ -198,7 +198,7 @@ describe("channel attention", () => {
 
     expect((await resolve(second.sequence))?.channel).toMatchObject({
       requestSequence: null,
-      request: null,
+      inbox: [],
     });
     const update = await post("Shipped.");
     expect(await resolve(update.message.sequence)).toBeNull();
@@ -286,7 +286,7 @@ describe("channel attention", () => {
     expect(note).toMatchObject({
       acknowledgedRequest: false,
       message: { answersRequestSequence: null },
-      channel: { requestSequence: question.sequence, request: question },
+      channel: { requestSequence: question.sequence, inbox: [question] },
     });
     expect(await openSequences()).toEqual([question.sequence]);
   });

@@ -196,7 +196,8 @@ function agentRunEntry(
     startsRun: !previous,
     showHeader: !previous || addressee !== previous.addressee || request !== undefined,
     // An action keeps the ask visible below the body, so the body can recede like coordination.
-    collapsible: message.action !== undefined || !isForUser(message, lead),
+    collapsible:
+      !isForUser(message, lead) || (addressee !== undefined && message.action !== undefined),
   };
 }
 

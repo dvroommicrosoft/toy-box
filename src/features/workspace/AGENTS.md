@@ -76,7 +76,7 @@ without changing the view in already-mounted panes. It defaults to All messages;
 independently switch to Responses without writing the preference.
 Sidebar text, provider, and external-session filters are browser-local route state; they do not
 write workspace settings or alter open panes.
-The sidebar's primary entity, Sessions or Channels, is the `primaryEntity` layout preference: its
+The sidebar's primary entity, Sessions or Channels, is the `primaryEntity` server setting, Channels by default, so every client follows it: its
 list fills the sidebar, the header's filter, count, and "+" act on it, Ctrl+N runs its create
 command (`PRIMARY_CREATE_COMMANDS`), and the other becomes a collapsible panel.
 
