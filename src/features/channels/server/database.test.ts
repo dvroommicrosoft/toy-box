@@ -202,20 +202,6 @@ describe("channel attention", () => {
     expect(await resolve(update.message.sequence)).toBeNull();
   });
 
-  test("only the lead can raise an action", async () => {
-    const { channels, channel } = await setup();
-    const { member } = await channels.createMember(channelAgent(channel.id, "member", "Member"));
-    await expect(
-      channels.appendMessage({
-        id: crypto.randomUUID(),
-        channelId: channel.id,
-        sender: agent(member.id),
-        content: "Done.",
-        action: "Approve the release?",
-      }),
-    ).rejects.toThrow("Only the channel lead can request input.");
-  });
-
   test("catalog attention includes messages outside the loaded window", async () => {
     const { channels, channel, post, complete, ask } = await setup();
     await complete();
@@ -386,7 +372,7 @@ describe("channel attention", () => {
     expect((await answer("Green.", question.sequence)).channel?.request).toBeNull();
   });
 
-  test("only the lead can request input", async () => {
+  test("only the lead can request input, by flag or action", async () => {
     const { channels, channel } = await setup();
     const { member } = await channels.createMember(channelAgent(channel.id, "member", "Member"));
     const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
@@ -396,15 +382,17 @@ describe("channel attention", () => {
       { type: "agent", agentId: other.id },
     ] as const;
     for (const sender of senders) {
-      await expect(
-        channels.appendMessage({
-          id: crypto.randomUUID(),
-          channelId: channel.id,
-          sender,
-          content: "Which color?",
-          request: true,
-        }),
-      ).rejects.toThrow("Only the channel lead can request input.");
+      for (const ask of [{ request: true }, { action: "Approve the release?" }]) {
+        await expect(
+          channels.appendMessage({
+            id: crypto.randomUUID(),
+            channelId: channel.id,
+            sender,
+            content: "Which color?",
+            ...ask,
+          }),
+        ).rejects.toThrow("Only the channel lead can request input.");
+      }
     }
     expect((await channels.getChannel(channel.id))?.latestSequence).toBe(1);
   });
