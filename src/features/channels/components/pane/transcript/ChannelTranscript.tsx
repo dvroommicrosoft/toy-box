@@ -58,7 +58,6 @@ export function ChannelTranscript({
     isReady,
     isAtEnd,
     scrollToEnd,
-    cancelJump,
     followNextPost,
     showMessage,
   } = useTranscriptViewport({
@@ -80,9 +79,6 @@ export function ChannelTranscript({
       <ScrollableFade
         ref={scrollRef}
         axis="vertical"
-        onWheel={cancelJump}
-        onTouchMove={cancelJump}
-        onKeyDown={cancelJump}
         rootClassName={cn("size-full", !isReady && "invisible absolute inset-0")}
       >
         {rows.length === 0 ? (
