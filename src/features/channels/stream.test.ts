@@ -56,6 +56,7 @@ test.each([undefined, 0])(
       revision: 102,
       inbox: [],
       group: null,
+      disabledTools: [],
     };
     stream.client.setQueryData(channelQueries.list.queryKey, {
       channels: [acknowledged],

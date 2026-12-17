@@ -181,6 +181,15 @@ test("requests that can't name a valid command answer 400 before reaching the Ch
     [MessagesRoute, params, { method: "POST", body: "hello" }],
     [MemberRoute, { ...params, agentId: member.id }, json("PATCH", { role: "R", agentId: "x" })],
     [CatalogRoute, {}, json("POST", { name: "No model" })],
+    ...[["send_message"], ["read_channel"], ["finish_agent_turn"], "set_routine"].map(
+      (disabledTools): Call => [
+        CatalogRoute,
+        {},
+        json("POST", { name: "Quiet", model: channel.model, disabledTools }),
+      ],
+    ),
+    [ChannelRoute, params, json("PATCH", { disabledTools: ["read_channel"] })],
+    [ChannelRoute, params, json("PATCH", { disabledTools: ["unknown_tool"] })],
     ...["", "0", "-1", "1.5", "bad"].map((before): Call => [
       MessagesRoute,
       params,
@@ -297,6 +306,25 @@ test("edits answer the updated Channel or member", async () => {
   const update = await call(MemberRoute, params, json("PATCH", { role: "Build" }));
   expect(update.status).toBe(200);
   expect(await update.json()).toMatchObject({ id: member.id, name: "Builder", role: "Build" });
+});
+
+test("disabled tools round-trip through PATCH and the catalog, and an empty list clears them", async () => {
+  const { channel } = await openChannel();
+  const params = { channelId: channel.id };
+  const catalogEntry = async () =>
+    (await (await call(CatalogRoute, {})).json()).channels.find(
+      ({ id }: { id: string }) => id === channel.id,
+    );
+  expect(await catalogEntry()).toMatchObject({ disabledTools: [] });
+  const disabledTools = ["set_routine", "delete_routine"];
+  const edit = await call(ChannelRoute, params, json("PATCH", { disabledTools }));
+  expect(edit.status).toBe(200);
+  expect(await edit.json()).toMatchObject({ id: channel.id, disabledTools });
+  expect(await catalogEntry()).toMatchObject({ disabledTools });
+
+  const cleared = await call(ChannelRoute, params, json("PATCH", { disabledTools: [] }));
+  expect(await cleared.json()).toMatchObject({ disabledTools: [] });
+  expect(await catalogEntry()).toMatchObject({ disabledTools: [] });
 });
 
 test("member models answer the member's provider with its choices, uncached", async () => {

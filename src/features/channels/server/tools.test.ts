@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CHANNEL_ACTION_MAX_LENGTH } from "@channels/model";
+import { CHANNEL_ACTION_MAX_LENGTH, CHANNEL_DISABLEABLE_TOOLS } from "@channels/model";
 import { channelLeadTools, channelMemberTools, channelTools } from "./tools";
 
 test("only leads receive nonterminal channel, task, routine, artifact, and member tools", () => {
@@ -115,3 +115,10 @@ test.each(["lead", "member"] as const)(
     }
   },
 );
+
+test("a channel can disable every lead and member tool except reading and finishing a turn", () => {
+  const names = new Set([...channelLeadTools, ...channelMemberTools].map(({ name }) => name));
+  names.delete("read_channel");
+  names.delete("finish_agent_turn");
+  expect<string[]>([...CHANNEL_DISABLEABLE_TOOLS].toSorted()).toEqual([...names].toSorted());
+});

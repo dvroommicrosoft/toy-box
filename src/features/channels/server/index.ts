@@ -222,8 +222,8 @@ export async function editChannel(input: EditChannelInput): Promise<ChannelCatal
   const change = await database.editChannel(input);
   publishChannelChange(change);
   void connectChannelPushServers(change.channel);
-  // A group alone commits no event, so only the catalog hears of it.
-  if (input.group !== undefined && change.events.length === 0) {
+  // A group or disabled tools alone commit no event, so only the catalog hears of them.
+  if ((input.group !== undefined || input.disabledTools !== undefined) && !change.events.length) {
     publishCatalogEntry(change.channel);
   }
   if (change.purposeChanged) {
@@ -439,7 +439,7 @@ export async function readChannelHistory(
 /** Only full context shows artifacts and routines, so other reads skip them. */
 async function assembleChannelRead(
   database: ChannelDatabase,
-  channel: Channel,
+  channel: Channel & Pick<ChannelCatalogEntry, "disabledTools">,
   messages: ChannelMessage[],
   hasMore: boolean,
   full = true,

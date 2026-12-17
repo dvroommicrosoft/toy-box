@@ -170,8 +170,14 @@ test("cached reconnects replay then resume; an expired cursor replaces history",
   current.stop();
   releaseChannelEvents(channel.id);
   // The snapshot carries the revision at its top level, so its Channel is the bare metadata,
-  // without the catalog's inbox and group.
-  const { revision: _revision, inbox: _inbox, group: _group, ...metadata } = changed.channel!;
+  // without the catalog's inbox, group, and disabled tools.
+  const {
+    revision: _revision,
+    inbox: _inbox,
+    group: _group,
+    disabledTools: _disabledTools,
+    ...metadata
+  } = changed.channel!;
   const expired = subscribe(channel.id, 0);
   expect(await expired.next()).toMatchObject({
     type: "snapshot",

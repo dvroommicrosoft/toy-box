@@ -1245,6 +1245,71 @@ test("grouping updates only the catalog, without activity or a transcript change
   expect(events).toEqual([]);
 });
 
+test("disabled tools leave the lead's and members' next turn, and an empty list restores them", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Routineless", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => deleteChannelFiles(channel.id));
+  const events: ChannelEvent[] = [];
+  const upserts: Omit<ChannelCatalogEntry, "inbox">[] = [];
+  onTestFinished(subscribeChannelEvents(channel.id, (event) => events.push(event)));
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  onTestFinished(
+    workspaceEvents.subscribeWorkspaceEvents((event) => {
+      if (event.type === "channel.upserted") upserts.push(event.channel);
+    }),
+  );
+  const { getChannelAgentConfiguration } = await import("./agent");
+  const configuration = (sessionId: string) =>
+    getChannelAgentConfiguration(channelAgent(channel.id, sessionId, "Builder"));
+  const toolNames = async (sessionId: string) =>
+    (await configuration(sessionId)).tools.map(({ name }) => name);
+  const routineTools = ["set_routine", "delete_routine"];
+  const before = await configuration(channel.id);
+  expect(before.additionalInstructions).toContain("### Manage routines");
+  expect(before.tools.map(({ name }) => name)).toEqual(expect.arrayContaining(routineTools));
+  expect((await invokeTool("read_channel", { detail: "full" }, channel.id, true)).routines).toEqual(
+    [],
+  );
+
+  expect(
+    await editChannel({
+      channelId: channel.id,
+      disabledTools: ["set_routine", "delete_routine", "react_to_channel_message"],
+    }),
+  ).toMatchObject({
+    disabledTools: ["set_routine", "delete_routine", "react_to_channel_message"],
+    updatedAt: channel.updatedAt,
+    revision: channel.revision,
+  });
+  const lead = await configuration(channel.id);
+  expect(lead.additionalInstructions).not.toContain("### Manage routines");
+  expect(lead.additionalInstructions).not.toContain("set_routine");
+  for (const names of [await toolNames(channel.id), await toolNames("member")]) {
+    expect(names).toContain("read_channel");
+    expect(names).toContain("finish_agent_turn");
+    for (const name of [...routineTools, "react_to_channel_message"]) {
+      expect(names).not.toContain(name);
+    }
+  }
+  expect(await invokeTool("read_channel", { detail: "full" }, channel.id, true)).not.toHaveProperty(
+    "routines",
+  );
+  expect((await channels.listChannels()).channels[0]?.disabledTools).toEqual([
+    "set_routine",
+    "delete_routine",
+    "react_to_channel_message",
+  ]);
+
+  await editChannel({ channelId: channel.id, disabledTools: [] });
+  expect(await configuration(channel.id)).toMatchObject({
+    additionalInstructions: before.additionalInstructions,
+    disabledTools: [],
+  });
+  expect(await toolNames(channel.id)).toEqual(before.tools.map(({ name }) => name));
+  expect(upserts.map(({ disabledTools }) => disabledTools.length)).toEqual([3, 0]);
+  expect(events).toEqual([]);
+});
+
 test("a lead directory assignment only saves metadata and publishes real changes", async () => {
   const channels = await openChannels();
   const root = await mkdtemp(join(tmpdir(), "toy-box-channel-directory-"));
