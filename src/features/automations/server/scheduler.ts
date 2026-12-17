@@ -17,13 +17,14 @@ export function startScheduler(): VoidFunction {
 
 export async function runSchedulerTick(): Promise<void> {
   try {
-    const database = new AutomationDatabase(await getStateDatabase());
-    const claimed = await database.claimDue();
+    const claimed = await new AutomationDatabase(await getStateDatabase()).claimDue();
     resolveProblems(SCHEDULER_PROBLEM_ID);
+    // The claim durably advances nextRunAt, even when dispatch later fails.
+    // Publish every claim before the first start, so an edit or delete made
+    // during a start isn't overwritten by a stale claim.
+    for (const automation of claimed) broadcast({ type: "automation.upserted", automation });
+    // A failed start is reported as the automation's problem by runAutomation.
     for (const automation of claimed) {
-      // The claim durably advances nextRunAt, even when dispatch later fails.
-      broadcast({ type: "automation.upserted", automation });
-      // A failed start is reported as the automation's problem by runAutomation.
       try {
         await runAutomation(automation.id);
       } catch (error) {

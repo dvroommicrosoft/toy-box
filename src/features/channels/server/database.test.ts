@@ -27,6 +27,11 @@ async function openChannels() {
   return new ChannelDatabase(database);
 }
 
+/** The Channel as the catalog lists it, which each commit returns. */
+async function catalogOf(channels: ChannelDatabase, channelId: string) {
+  return (await channels.listChannels()).channels.find(({ id }) => id === channelId);
+}
+
 describe("channel attention", () => {
   test("the schema migration preserves legacy request answers without exposing references", async () => {
     const database = new Bun.SQL({ adapter: "sqlite", filename: ":memory:", strict: true });
@@ -82,7 +87,7 @@ describe("channel attention", () => {
     };
     /** Sends a lead message flagged as a user request, returning the question. */
     const ask = async (content: string, replies?: string[]) => {
-      const { events } = await channels.appendMessage({
+      const { message } = await channels.appendMessage({
         id: crypto.randomUUID(),
         channelId: channel.id,
         sender: { type: "agent", agentId: channel.id },
@@ -90,7 +95,7 @@ describe("channel attention", () => {
         request: true,
         replies,
       });
-      return events[0]!.message as ChannelConversationMessage;
+      return message as ChannelConversationMessage;
     };
     /** Posts the user's reply to one request, as a one-click reply or Reply action does. */
     const answer = (content: string, answersRequestSequence: number) =>
@@ -166,7 +171,7 @@ describe("channel attention", () => {
       { sequence: message.sequence, action: "Approve the release?" },
     ]);
     expect((await channels.listChannels()).channels[0]?.requestSequence).toBe(message.sequence);
-    expect((await answer("Yes.", message.sequence)).channel.requestSequence).toBeNull();
+    expect((await answer("Yes.", message.sequence)).channel?.requestSequence).toBeNull();
   });
 
   test("the user resolves any open request without replying, once", async () => {
@@ -243,7 +248,7 @@ describe("channel attention", () => {
       acknowledgedRequest: true,
       channel: { requestSequence: null },
     });
-    expect(reply.channel).toEqual((await channels.getChannel(channel.id))!);
+    expect(reply.channel).toEqual(await catalogOf(channels, channel.id));
     expect((await channels.getSnapshot(channel.id, 1))?.requests).toEqual([]);
     expect(
       (await channels.listMessagesAfter(channel.id)).filter(
@@ -308,7 +313,7 @@ describe("channel attention", () => {
     await post("Still thinking about the color.", { type: "user" });
     expect(await openSequences()).toEqual([first.sequence]);
 
-    expect((await answer("Blue.", first.sequence)).channel.requestSequence).toBeNull();
+    expect((await answer("Blue.", first.sequence)).channel?.requestSequence).toBeNull();
     expect(await openSequences()).toEqual([]);
     await expect(answer("Red.", first.sequence)).rejects.toThrow("The request is no longer open.");
   });
@@ -377,8 +382,8 @@ describe("channel attention", () => {
     expect((await channels.markUserSeen(channel.id, question.sequence))?.channel.request).toEqual(
       question,
     );
-    expect((await post("Green, maybe.", { type: "user" })).channel.request).toEqual(question);
-    expect((await answer("Green.", question.sequence)).channel.request).toBeNull();
+    expect((await post("Green, maybe.", { type: "user" })).channel?.request).toEqual(question);
+    expect((await answer("Green.", question.sequence)).channel?.request).toBeNull();
   });
 
   test("only the lead can request input", async () => {
@@ -628,7 +633,7 @@ describe("channel database", () => {
     const joined = joinedEvent!.message;
     await createStoredChannel(channels, { name: "Another room", ...CHANNEL_DEFAULTS });
 
-    const attachments = ["screenshot.png", "flow.mov"];
+    const attachments = [{ name: "screenshot.png" }, { name: "flow.mov" }];
     const { message: first } = await channels.appendMessage({
       id: "message-1",
       channelId: channel.id,
@@ -647,8 +652,8 @@ describe("channel database", () => {
     });
 
     expect(first.sequence).toBe(2);
-    expect(first.attachments?.map(({ name }) => name)).toEqual(attachments);
-    expect(second.channel).toEqual((await channels.getChannel(channel.id))!);
+    expect(first.attachments).toMatchObject(attachments);
+    expect(second.channel).toEqual(await catalogOf(channels, channel.id));
     expect(await channels.listMembers(channel.id)).toEqual([member]);
     expect((await channels.listChannels()).members).toEqual([
       { id: member.id, channelId: channel.id, name: "Critic" },
@@ -733,8 +738,6 @@ describe("channel database", () => {
       content: "The direction is approved.",
     });
     const channelBeforeReactions = await channels.getChannel(channel.id);
-    // Reactions advance the revision that orders stream events, so only the metadata is compared.
-    const { revision: _beforeRevision, ...metadataBefore } = channelBeforeReactions!;
 
     await Promise.all([
       channels.setMessageReaction({
@@ -780,8 +783,7 @@ describe("channel database", () => {
     expect((await channels.listMessagesAfter(channel.id))[0]?.reactions).toEqual([
       { agentId: designerId, reaction: "done" },
     ]);
-    const { revision: _afterRevision, ...metadataAfter } = (await channels.getChannel(channel.id))!;
-    expect(metadataAfter).toEqual(metadataBefore);
+    expect(await channels.getChannel(channel.id)).toEqual(channelBeforeReactions);
   });
 
   describe("bookmarks", () => {
@@ -800,34 +802,33 @@ describe("channel database", () => {
       await post({ type: "user" });
       const bookmark = (sequence: number, bookmarked = true, channelId = channel.id) =>
         channels.bookmarkMessage({ channelId, sequence, bookmarked });
-      return { channels, channel: (await channels.getChannel(channel.id))!, bookmark };
+      const revision = (await channels.getRevision(channel.id))!;
+      return { channels, channel: (await channels.getChannel(channel.id))!, revision, bookmark };
     }
 
     test("persist in order on the snapshot without changing Channel metadata", async () => {
-      const { channels, channel, bookmark } = await setup();
+      const { channels, channel, revision, bookmark } = await setup();
       expect(await bookmark(3)).toEqual({
         channelId: channel.id,
-        events: [{ type: "bookmarks", bookmarks: [3], revision: channel.revision + 1 }],
+        events: [{ type: "bookmarks", bookmarks: [3], revision: revision + 1 }],
       });
       expect((await bookmark(1))?.events).toEqual([
-        { type: "bookmarks", bookmarks: [1, 3], revision: channel.revision + 2 },
+        { type: "bookmarks", bookmarks: [1, 3], revision: revision + 2 },
       ]);
       expect((await bookmark(3, false))?.events).toMatchObject([{ bookmarks: [1] }]);
 
       expect((await channels.getSnapshot(channel.id, 10))?.bookmarks).toEqual([1]);
-      const { revision, ...metadata } = (await channels.getChannel(channel.id))!;
-      const { revision: _before, ...metadataBefore } = channel;
-      expect(metadata).toEqual(metadataBefore);
-      expect(revision).toBe(channel.revision + 3);
+      expect(await channels.getChannel(channel.id)).toEqual(channel);
+      expect(await channels.getRevision(channel.id)).toBe(revision + 3);
     });
 
     test("repeating either state changes nothing", async () => {
-      const { channels, channel, bookmark } = await setup();
+      const { channels, channel, revision, bookmark } = await setup();
       await bookmark(1);
       expect(await bookmark(1)).toBeNull();
       expect(await bookmark(3, false)).toBeNull();
       expect(await bookmark(9, false)).toBeNull();
-      expect((await channels.getChannel(channel.id))?.revision).toBe(channel.revision + 1);
+      expect(await channels.getRevision(channel.id)).toBe(revision + 1);
     });
 
     test("only a user's or agent's message in the Channel can be bookmarked", async () => {
@@ -860,7 +861,7 @@ describe("channel database", () => {
     expect((await channels.getChannel(channel.id))?.seenThrough).toBe(2);
     await channels.markAgentSeen(member.id, 1);
     expect(await channels.markUserSeen(channel.id, 1)).toBeNull();
-    expect((await channels.getRoster(channel.id))?.revision).toBe(3);
+    expect(await channels.getRevision(channel.id)).toBe(3);
     expect((await channels.getMember(member.id))?.seenThrough).toBe(2);
     expect((await channels.getChannel(channel.id))?.seenThrough).toBe(2);
 
@@ -913,7 +914,7 @@ describe("channel database", () => {
     expect((await channels.listMessagesAfter(channel.id)).map(({ content }) => content)).toEqual([
       { type: "member_joined", member },
     ]);
-    const revision = (await channels.getRoster(channel.id))?.revision;
+    const revision = await channels.getRevision(channel.id);
     expect(
       await channels.updateMember(member.id, {
         name: "Critic Revised",
@@ -921,7 +922,7 @@ describe("channel database", () => {
         model: { reasoningEffort: "high", name: "gpt-6", provider: "copilot" },
       }),
     ).toEqual({ channelId: channel.id, events: [], member: change.member });
-    expect((await channels.getRoster(channel.id))?.revision).toBe(revision);
+    expect(await channels.getRevision(channel.id)).toBe(revision);
     expect((await channels.getChannel(channel.id))?.latestSequence).toBe(1);
   });
 
@@ -981,7 +982,7 @@ describe("channel database", () => {
     const { member } = await channels.createMember(
       channelAgent(channel.id, "builder-session", "Builder"),
     );
-    const revision = (await channels.getRoster(channel.id))?.revision;
+    const revision = await channels.getRevision(channel.id);
 
     const edit = await channels.editTasks(channel.id, {
       operations: [
@@ -997,9 +998,8 @@ describe("channel database", () => {
         },
       ],
     });
-    expect(edit.events).toEqual([
-      { type: "tasks", revision: revision! + 1, tasks: edit.channel.tasks },
-    ]);
+    const { tasks } = (await channels.getChannel(channel.id))!;
+    expect(edit.events).toEqual([{ type: "tasks", revision: revision! + 1, tasks }]);
     const update = await channels.updateChannel(channel.id, {
       name: "Delivery room",
       purpose: "Ship and validate the product.",
@@ -1019,8 +1019,8 @@ describe("channel database", () => {
     expect(messages.map(({ revision }) => revision)).toEqual(
       [2, 3, 4, 5].map((offset) => revision! + offset),
     );
-    expect((await channels.getRoster(channel.id))?.revision).toBe(revision! + 5);
-    expect(await channels.getChannel(channel.id)).toEqual(update.channel);
+    expect(await channels.getRevision(channel.id)).toBe(revision! + 5);
+    expect(await catalogOf(channels, channel.id)).toEqual(update.channel);
     const cleared = await channels.updateChannel(channel.id, { preview: null });
     expect(cleared.events).toMatchObject([
       {
@@ -1030,7 +1030,7 @@ describe("channel database", () => {
       },
     ]);
     expect(cleared.channel.preview).toBeUndefined();
-    expect(await channels.getChannel(channel.id)).toEqual(cleared.channel);
+    expect(await catalogOf(channels, channel.id)).toEqual(cleared.channel);
     expect(
       (await channels.updateChannel(channel.id, { purpose: null })).channel.purpose,
     ).toBeUndefined();
@@ -1046,7 +1046,7 @@ describe("channel database", () => {
         id: "build",
         title: "Build the product",
         status: "in_progress",
-        startedAt: update.channel.tasks[0]!.startedAt,
+        startedAt: tasks[0]!.startedAt,
         children: [{ id: "verify", title: "Verify the preview", status: "pending" }],
       },
     ]);
@@ -1087,7 +1087,7 @@ describe("channel database", () => {
     };
     await channels.updateChannel(channel.id, { avatar: mark });
     const replaced = await channels.updateChannel(channel.id, { avatar: image });
-    expect(await channels.getChannel(channel.id)).toEqual(replaced.channel);
+    expect(await catalogOf(channels, channel.id)).toEqual(replaced.channel);
     expect((await channels.listMessagesAfter(channel.id)).map(({ content }) => content)).toEqual([
       { type: "channel_avatar_changed", actor, avatar: mark },
       { type: "channel_avatar_changed", actor, avatar },
@@ -1121,7 +1121,7 @@ describe("channel database", () => {
         model: { provider: "codex", name: "gpt-6" },
       }),
     ).rejects.toThrow("provider cannot change");
-    expect(await channels.getChannel(channel.id)).toEqual(channel);
+    expect(await catalogOf(channels, channel.id)).toEqual(channel);
   });
 
   test("changing only the lead model does not create unread channel activity", async () => {
@@ -1143,8 +1143,8 @@ describe("channel database", () => {
         updatedAt: change.channel.updatedAt,
       },
     ]);
-    expect((await channels.getRoster(channel.id))?.revision).toBe(1);
-    expect(await channels.getChannel(channel.id)).toEqual(change.channel);
+    expect(await channels.getRevision(channel.id)).toBe(1);
+    expect(await catalogOf(channels, channel.id)).toEqual(change.channel);
     expect(await channels.listMessagesAfter(channel.id)).toEqual([]);
   });
 
@@ -1163,14 +1163,14 @@ describe("channel database", () => {
       title: "Release plan",
       actor: { type: "user" },
     });
-    const revision = (await channels.getRoster(channel.id))?.revision;
+    const revision = await channels.getRevision(channel.id);
     await channels.shareArtifact({
       channelId: channel.id,
       file: machineFile("/workspace/plan.md"),
       title: "Release plan",
       actor: { type: "user" },
     });
-    expect((await channels.getRoster(channel.id))?.revision).toBe(revision);
+    expect(await channels.getRevision(channel.id)).toBe(revision);
     await channels.shareArtifact({
       channelId: channel.id,
       file: sessionFile("designer-session", "plan.md"),

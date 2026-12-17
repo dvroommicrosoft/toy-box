@@ -24,6 +24,8 @@ import {
   setChannelAgentStatusInputSchema,
   setChannelRoutineInputSchema,
   updateChannelInputSchema,
+  channelReadDetailSchema,
+  type ChannelReadDetail,
   type Channel,
   type ChannelMessage,
   type ChannelMessageSender,
@@ -35,7 +37,7 @@ import {
 import { workspaceFileId } from "@files/model";
 import { resolveWorkspaceFile } from "@files/server/paths";
 import { channelAttachmentPath } from "./attachments";
-import { listPeerChannels } from "./peers";
+import { createPeerChannel, listPeerChannels } from "./peers";
 import { channelAgentPresence } from "@channels/model/presence";
 import { getSessionActivity } from "@sessions/server/state/activity";
 
@@ -51,31 +53,32 @@ const shareChannelArtifactInputSchema = z
 
 const listChannelsTool = defineTool("list_channels", {
   description:
-    "Lists channels with their stable IDs, names, avatars, purposes, lead models, and working directories.",
+    "Lists channels with their stable IDs, names, avatars, purposes, lead models, and working directories. A channel with a `server` is on another of the owner's Toy Box servers, which only create_channel and message_channel_lead reach.",
   parameters: z.object({}).strict(),
-  handler: async () => {
-    const { listChannels } = await import("@channels/server");
-    return { channels: (await listChannels()).channels.map(channelForTool) };
-  },
-});
-
-/** Leads also find the channels on the owner's peer servers, whose leads they can message. */
-const listLeadChannelsTool: typeof listChannelsTool = {
-  ...listChannelsTool,
   handler: async () => {
     const { listChannels } = await import("@channels/server");
     const [local, peers] = await Promise.all([listChannels(), listPeerChannels()]);
     return { channels: [...local.channels.map(channelForTool), ...peers] };
   },
-};
+});
 
 const createChannelTool = defineTool("create_channel", {
   description:
-    "Creates a channel with an intrinsic lead. With a purpose, the lead starts working toward it immediately. Without one, the lead asks the user what they want to work on. The model configures the lead. The working directory is optional.",
-  parameters: createChannelInputSchema,
-  handler: async (input) => {
+    "Creates a channel with an intrinsic lead. With a purpose, the lead starts working toward it immediately. Without one, the lead asks the user what they want to work on. The model configures the lead. The working directory is optional. To create it on another of the owner's Toy Box servers, name that server, pick the model from list_models for it, and use a directory on that machine.",
+  parameters: createChannelInputSchema.extend({
+    server: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Another of the owner's Toy Box servers, by name. Omit it for this one."),
+  }),
+  handler: async ({ server, ...input }) => {
     const { createChannel } = await import("@channels/server");
-    return { channel: channelForTool(await createChannel(input)) };
+    return {
+      channel: server
+        ? await createPeerChannel(server, input)
+        : channelForTool(await createChannel(input)),
+    };
   },
 });
 
@@ -103,7 +106,7 @@ const createCurrentChannelMembersTool = defineTool("create_channel_members", {
 
 const postChannelMessageTool = defineTool("post_channel_message", {
   description:
-    "Posts a user-attributed Markdown message with optional image or video paths to a channel. Relative paths use your working directory. Name-derived @mentions wake the addressed agents. A message without mentions wakes the lead. Read the channel for exact mentions.",
+    "Posts a user-attributed Markdown message of at most 3,000 characters, with optional image or video paths, to a channel. Relative paths use your working directory. Name-derived @mentions wake the addressed agents. A message without mentions wakes the lead. Read the channel for exact mentions.",
   parameters: channelIdentitySchema.extend({
     content: conciseChannelMessageSchema,
     attachments: z.array(channelPathSchema).optional(),
@@ -160,8 +163,6 @@ const waitForChannelAgentsTool = defineTool("wait_for_channel_agents", {
   },
 });
 
-const channelReadDetailSchema = z.enum(["compact", "tasks", "full"]);
-type ChannelReadDetail = z.output<typeof channelReadDetailSchema>;
 type ChannelRead = Awaited<ReturnType<typeof import(".").readChannel>>;
 
 const readChannelForAgentTool = defineTool("read_channel", {
@@ -170,8 +171,8 @@ const readChannelForAgentTool = defineTool("read_channel", {
   parameters: z.object({ detail: channelReadDetailSchema.optional() }),
   handler: async ({ detail = "compact" }, { sessionId }) => {
     const { readChannelUnread } = await import("@channels/server");
-    return readChannelUnread(sessionId, (read) =>
-      channelReadForTool(read, read.isInitialRead ? "full" : detail, sessionId),
+    return readChannelUnread(sessionId, detail, (read) =>
+      channelReadForTool(read, read.detail, sessionId),
     );
   },
 });
@@ -239,7 +240,7 @@ const sendLeadMessageParameters = sendChannelMessageParameters
 
 const sendChannelMessageTool = defineTool("send_channel_message", {
   description:
-    "Publishes a Markdown channel message without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody. When request is true or action is set, the result includes requestId, which is the question's sequence.",
+    "Publishes a Markdown channel message of at most 3,000 characters without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody. When request is true or action is set, the result includes requestId, which is the question's sequence.",
   parameters: sendChannelMessageParameters,
   handler: async (
     { attachments, ...input }: z.output<typeof sendLeadMessageParameters>,
@@ -418,7 +419,7 @@ const removeArtifactTool = defineTool("remove_channel_artifact", {
 
 const messageChannelLeadTool = defineTool("message_channel_lead", {
   description:
-    "Privately messages another channel's lead, found with list_channels, and wakes it. The exchange stays in the two leads' sessions. Replies arrive as private messages naming the sender's channel. A channel with a `server` is on another of the owner's Toy Box servers, where only your words arrive, so share work as pushed branches or in the message itself, never as paths, local URLs or artifacts.",
+    "Privately sends another channel's lead, found with list_channels, a message of at most 3,000 characters and wakes it. The exchange stays in the two leads' sessions. Replies arrive as private messages naming the sender's channel. A channel with a `server` is on another of the owner's Toy Box servers, where only your words arrive, so share work as pushed branches or in the message itself, never as paths, local URLs or artifacts.",
   parameters: channelIdentitySchema.extend({ content: conciseChannelMessageSchema }),
   handler: async (input, { sessionId }) => {
     const { messageChannelLead } = await import("@channels/server");
@@ -719,7 +720,8 @@ export const channelLeadTools = [
   setRoutineTool,
   deleteRoutineTool,
   removeArtifactTool,
-  listLeadChannelsTool,
+  listChannelsTool,
+  createChannelTool,
   messageChannelLeadTool,
 ];
 export const channelMemberTools = [

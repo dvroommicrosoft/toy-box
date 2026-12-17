@@ -96,19 +96,22 @@ export function ChannelList({
     ? "No channels match your filter"
     : "Channels keep a team of agents working together.";
 
+  // An archived channel is out of the user's way, so the collapsed panel neither counts nor marks it.
+  const listed = rows.filter(({ group }) => group !== "archived");
+
   return panel ? (
     <SidebarPanel
       {...panel}
       title="Channels"
       activity={{
-        waiting: rows.some(({ status }) => status?.kind === "waiting"),
-        finished: rows.some(({ status }) => status?.kind === "finished"),
-        unread: rows.some(({ status }) => status?.kind === "unread"),
+        waiting: listed.some(({ status }) => status?.kind === "waiting"),
+        finished: listed.some(({ status }) => status?.kind === "finished"),
+        unread: listed.some(({ status }) => status?.kind === "unread"),
         running: channels.some(({ agents }) => agents.some(({ isWorking }) => isWorking)),
       }}
       action={<CreateChannelButton />}
       emptyMessage={empty}
-      count={rows.filter(({ group }) => group !== "archived").length}
+      count={listed.length}
     >
       {list}
     </SidebarPanel>

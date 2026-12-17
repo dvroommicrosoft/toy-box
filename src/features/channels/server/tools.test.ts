@@ -20,6 +20,19 @@ test("only leads receive nonterminal channel, task, routine, artifact, and membe
   }
 });
 
+test("leads and sessions can create channels, including on the owner's other servers", () => {
+  for (const tools of [channelLeadTools, channelTools]) {
+    const create = tools.find(({ name }) => name === "create_channel");
+    const input = {
+      name: "Apple",
+      server: "Studio",
+      model: { provider: "copilot", name: "gpt-5.5" },
+    };
+    expect(create?.parameters?.safeParse(input).success).toBe(true);
+  }
+  expect(channelMemberTools.some(({ name }) => name === "create_channel")).toBe(false);
+});
+
 test("only the lead's messages can request input", () => {
   const sendLead = channelLeadTools.find(({ name }) => name === "send_channel_message");
   const sendMember = channelMemberTools.find(({ name }) => name === "send_channel_message");

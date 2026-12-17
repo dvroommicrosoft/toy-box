@@ -4,6 +4,7 @@ import {
   isChannelSystemMessage,
   type Channel,
   type ChannelAgent,
+  type ChannelCatalogEntry,
   type ChannelMessage,
   type ChannelState,
 } from ".";
@@ -86,8 +87,13 @@ export function channelNotification(
   };
 }
 
-export function channelBadgeCount(channels: readonly Omit<Channel, "tasks">[]): number {
-  return channels.filter((channel) => channelStatus(channel) === "waiting").length;
+/** Archiving a Channel takes it out of the user's way, so its requests neither count nor notify. */
+export function channelBadgeCount(
+  channels: readonly (Omit<Channel, "tasks"> & Pick<ChannelCatalogEntry, "group">)[],
+): number {
+  return channels.filter(
+    (channel) => channel.group !== "archived" && channelStatus(channel) === "waiting",
+  ).length;
 }
 
 export function channelActivityContent(
@@ -105,11 +111,11 @@ export function channelActivityContent(
 }
 
 export function channelNotificationIsCurrent(
-  channel: Channel | null,
+  channel: (Channel & Pick<ChannelCatalogEntry, "group">) | null,
   kind: ChannelNotificationKind,
   sequence: number,
 ): boolean {
-  if (!channel || sequence <= channel.seenThrough) return false;
+  if (!channel || channel.group === "archived" || sequence <= channel.seenThrough) return false;
   if (kind === "request") return channel.requestSequence === sequence;
   if (kind === "completion") return channel.completedSequence === sequence;
   return sequence <= channel.latestSequence;

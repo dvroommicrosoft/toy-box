@@ -27,6 +27,7 @@ function reduce(events: SessionEvent[]) {
 test("a policy-blocked Codex turn ends with a canonical refusal error", () => {
   const turn: Turn = {
     id: "turn",
+    clientTurnId: null,
     rootTurnId: null,
     items: [],
     itemsView: "full",

@@ -137,7 +137,7 @@ test("resolving answers 204, records the user's reason once, and ignores what is
   const ask = async (id: string) => {
     const lead = { type: "agent", agentId: channel.id } as const;
     const message = { id, channelId: channel.id, sender: lead, content: id, request: true };
-    return (await channels.appendMessage(message)).events[0]!.message.sequence;
+    return (await channels.appendMessage(message)).message.sequence;
   };
   const first = await ask("first");
   const second = await ask("second");

@@ -243,8 +243,11 @@ clears.
 
 A lead coordinates with another Channel through that Channel's lead, never its transcript:
 `message_channel_lead` delivers into the target lead's Session, and neither transcript records the
-exchange. Peer servers are the owner's other Toy Box computers, which
-[Workspace lists](../workspace/AGENTS.md#the-server), and only words cross them. Peers trust each
+exchange. A lead can also create a Channel and brief its new lead the same way. Peer servers are
+the owner's other Toy Box computers, which
+[Workspace lists](../workspace/AGENTS.md#the-server), and only words cross them. Every agent lists
+their Channels and can create one on a peer by its name, with a model from that server's
+`list_models`, while the tools that act on one Channel by ID stay on this server. Peers trust each
 other the way a server trusts its clients, on the owner's private network, without authentication.
 
 ### Push servers
@@ -436,8 +439,10 @@ gone. Reading the stream never acknowledges the Channel.
 
 A message `id` the Channel already has returns its stored message without delivering again, and an
 `id` from another Channel returns 422. A post carries its images and videos inline as base64, each
-at most 20 MB, so anything larger or of another type returns 400. Reading acknowledges completion
-but never answers a request.
+at most 20 MB, so anything larger or of another type returns 400. An image attachment carries the
+`width` and `height` it displays at, read once as it's stored, so a client can size its row before
+it loads. Videos, and images whose header the server can't read, have neither. Reading
+acknowledges completion but never answers a request.
 A member's provider is fixed when it's created, so a model from another provider returns 422.
 
 Errors follow every [`/api/v1` route](../workspace/AGENTS.md#ownership-and-extension). Bodies never
@@ -733,8 +738,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   composes the algebra for RPC, tools, and wakes, and each verb takes its Channel and actor as
   parameters. `functions.ts` is browser RPC ingress, and `stream.ts` composes public views and owns
   subscriptions over `eventLog.ts`, each Channel's bounded event log. `attachments.ts` owns the files
-  messages attach and the avatar image. `peers.ts` lists the Channels on the owner's peer servers
-  and delivers a lead's message to one once, through Workspace's peers. `pushServers.ts` owns
+  messages attach and the avatar image. `peers.ts` lists the Channels on the owner's peer servers,
+  creates one there, and delivers a lead's message to one once, through Workspace's peers. `pushServers.ts` owns
   [push server](#push-servers) connections and the lead's proxied tools. `tools.ts` owns agent-facing
   projections and the Session, lead, and member tool sets, and translates the calling Session into
   its Channel and actor. Relative paths resolve against the directory in each handler's `ToolContext`,

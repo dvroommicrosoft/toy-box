@@ -102,8 +102,6 @@ function EmbeddedChannels() {
         >
           {channelPane ? (
             <WorkspacePager
-              panes={visiblePanes}
-              primaryPaneId={channelPane.id}
               onBack={() => showChannel(undefined)}
               backLabel="Channels"
               resolvePaneClose={(pane) =>

@@ -70,33 +70,33 @@ function setup() {
       frames.set(packet, frame);
       emit({ type: "frame", screenId: "window", ...frame }, packet);
     },
-    async view(viewerId = "viewer", screenId = "window", size?: FrameSize) {
-      const viewer = {
+    /** Attaches a viewer that records what it receives, and can act as the attached viewer. */
+    async view(screenId = "window", size?: FrameSize) {
+      const received = {
         frames: [] as ScreenFrame[],
         states: [] as Extract<ScreenServerMessage, { type: "state" }>[],
         errors: [] as string[],
         closed: false,
-        hasControl: () => viewer.states.at(-1)?.hasControl ?? false,
+        hasControl: () => received.states.at(-1)?.hasControl ?? false,
       };
-      runtime.attach(
+      const viewer = runtime.attach(
         screenId,
         {
-          id: viewerId,
           send(data) {
             if (typeof data === "string") {
               const message = JSON.parse(data) as ScreenServerMessage;
-              if (message.type === "error") viewer.errors.push(message.message);
-              else if (message.type === "state") viewer.states.push(message);
-            } else viewer.frames.push(frames.get(data)!);
+              if (message.type === "error") received.errors.push(message.message);
+              else if (message.type === "state") received.states.push(message);
+            } else received.frames.push(frames.get(data)!);
           },
           close() {
-            viewer.closed = true;
+            received.closed = true;
           },
         },
         size,
       );
       await settle();
-      return viewer;
+      return Object.assign(received, viewer);
     },
   };
 }
@@ -105,7 +105,7 @@ test("viewers of one screen share a capture that opens once", async () => {
   const f = setup();
   const gate = Promise.withResolvers<void>();
   f.holdOpening(gate.promise);
-  const [a, b] = [await f.view("a"), await f.view("b")];
+  const [a, b] = [await f.view(), await f.view()];
   expect([a.states, b.states]).toEqual([[], []]);
   gate.resolve();
   await settle();
@@ -119,7 +119,7 @@ test("viewers of one screen share a capture that opens once", async () => {
 test("a screen that can't open tells its viewers why and closes them", async () => {
   const f = setup();
   f.unavailable.add("missing");
-  const viewer = await f.view("viewer", "missing");
+  const viewer = await f.view("missing");
   expect(viewer.states).toEqual([
     { type: "state", status: "ended", reason: "Screen is unavailable.", hasControl: false },
   ]);
@@ -128,13 +128,12 @@ test("a screen that can't open tells its viewers why and closes them", async () 
 
 test("the last viewer to leave stops the capture, and the next viewer reopens it", async () => {
   const f = setup();
-  await f.view("a");
-  await f.view("b");
-  f.runtime.detach("window", "a");
+  const [a, b] = [await f.view(), await f.view()];
+  a.detach();
   await settle();
   expect(f.calls).toEqual(["start"]);
-  f.runtime.detach("window", "b");
-  await f.view("c");
+  b.detach();
+  await f.view();
   expect(f.calls).toEqual(["start", "stop", "start"]);
 });
 
@@ -143,7 +142,7 @@ test("a viewer that leaves while its screen opens gets nothing, and the capture 
   const gate = Promise.withResolvers<void>();
   f.holdOpening(gate.promise);
   const viewer = await f.view();
-  f.runtime.detach("window", "viewer");
+  viewer.detach();
   gate.resolve();
   await settle();
   expect(viewer.states).toEqual([]);
@@ -157,7 +156,7 @@ test("a screen that ends tells its viewers why, and a later viewer resolves its 
   expect(viewer.states.at(-1)).toMatchObject({ status: "ended", reason: "Window closed." });
   expect(viewer.closed).toBe(true);
   f.unavailable.add("window");
-  const later = await f.view("later");
+  const later = await f.view();
   expect(later.states.at(-1)?.status).toBe("ended");
   expect(later.closed).toBe(true);
   expect(f.calls.filter((method) => method === "start")).toHaveLength(2);
@@ -165,11 +164,11 @@ test("a screen that ends tells its viewers why, and a later viewer resolves its 
 
 test("a capture fits its largest viewer in each dimension, up to the frame cap", async () => {
   const f = setup();
-  await f.view("pane", "window", PANE);
-  await f.view("phone", "window", { width: 1200, height: 2600 });
-  f.runtime.resize("window", "pane", { width: 9000, height: 900 });
+  const pane = await f.view("window", PANE);
+  const phone = await f.view("window", { width: 1200, height: 2600 });
+  pane.resize({ width: 9000, height: 900 });
   await settle();
-  f.runtime.detach("window", "phone");
+  phone.detach();
   await settle();
   expect(f.sizes).toEqual([
     "start 800x600",
@@ -182,33 +181,33 @@ test("a capture fits its largest viewer in each dimension, up to the frame cap",
 test("a viewer that joins while its screen opens resizes it after the start", async () => {
   const f = setup();
   f.holdOpening(new Promise(() => {}));
-  await f.view("pane", "window", PANE);
-  await f.view("larger", "window", { width: 1600, height: 1000 });
+  await f.view("window", PANE);
+  await f.view("window", { width: 1600, height: 1000 });
   expect(f.sizes).toEqual(["start 800x600", "resize 1600x1000"]);
 });
 
 test("viewers without a size count only while no viewer has one", async () => {
   const f = setup();
-  await f.view("browser");
-  await f.view("phone", "window", PANE);
-  await f.view("another browser");
-  f.runtime.detach("window", "phone");
+  await f.view();
+  const phone = await f.view("window", PANE);
+  await f.view();
+  phone.detach();
   await settle();
   expect(f.sizes).toEqual(["start 3840x2400", "resize 800x600", "resize 3840x2400"]);
 });
 
 test("slow viewers skip superseded frames without holding back others", async () => {
   const f = setup();
-  const fast = await f.view("fast");
-  const slow = await f.view("slow");
+  const fast = await f.view();
+  const slow = await f.view();
   f.frame(1);
   for (let sequence = 2; sequence <= 10; sequence++) {
-    f.runtime.acknowledge("window", "fast", sequence - 1);
+    fast.acknowledge(sequence - 1);
     f.frame(sequence);
   }
   expect(fast.frames.map((frame) => frame.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   expect(slow.frames.map((frame) => frame.sequence)).toEqual([1, 2, 3]);
-  f.runtime.acknowledge("window", "slow", 1);
+  slow.acknowledge(1);
   expect(slow.frames.map((frame) => frame.sequence)).toEqual([1, 2, 3, 10]);
 });
 
@@ -218,35 +217,35 @@ test("a viewer that joins or falls behind gets the full frame before the newest 
   f.frame(1);
   const region = { x: 0, y: 0, width: 2, height: 2 };
   for (let sequence = 2; sequence <= 5; sequence++) f.frame(sequence, region);
-  const joined = await f.view("joined");
+  const joined = await f.view();
   expect(joined.frames.map((frame) => frame.sequence)).toEqual([1, 5]);
   f.frame(6);
   f.frame(7, region);
   f.frame(8, { ...region, width: 0, height: 0 });
-  f.runtime.acknowledge("window", "viewer", 2);
+  slow.acknowledge(2);
   expect(slow.frames.map((frame) => frame.sequence)).toEqual([1, 2, 3, 6, 8]);
   expect(slow.frames.at(-1)?.region).toEqual({ ...region, width: 0, height: 0 });
 });
 
-test("taking control fences the previous controller's input, and releasing clears it", async () => {
+test("taking control fences the previous controller's input, and only tells the viewers it moves between", async () => {
   const f = setup();
-  const a = await f.view("a");
-  const b = await f.view("b");
-  await f.runtime.takeControl("window", "a");
-  const fenced = f.runtime.input("window", "a", []).catch((error: Error) => error);
-  await f.runtime.takeControl("window", "b");
+  const [a, b, bystander] = [await f.view(), await f.view(), await f.view()];
+  await a.takeControl();
+  const fenced = a.input([]).catch((error: Error) => error);
+  await b.takeControl();
   expect(await fenced).toBeInstanceOf(Error);
   expect([a.hasControl(), b.hasControl()]).toEqual([false, true]);
-  await f.runtime.input("window", "b", [{ type: "key", code: "ShiftLeft", down: true }]);
-  await f.runtime.releaseControl("window", "b");
+  await b.input([{ type: "key", code: "ShiftLeft", down: true }]);
+  await b.releaseControl();
   expect([a.hasControl(), b.hasControl()]).toEqual([false, false]);
   expect(f.calls.at(-1)).toBe("releaseInput");
+  expect(bystander.states).toHaveLength(1);
 });
 
 test("pausing a screen releases control", async () => {
   const f = setup();
   const viewer = await f.view();
-  await f.runtime.takeControl("window", "viewer");
+  await viewer.takeControl();
   expect(viewer.hasControl()).toBe(true);
   f.state("paused", "Unlock the host.");
   expect(viewer.hasControl()).toBe(false);
@@ -270,10 +269,10 @@ test("closing for a restart lets go of the backend and reconnects viewers to a n
 
 test("a resize the helper refuses is reported to the viewers", async () => {
   const f = setup();
-  const viewer = await f.view("a", "window", PANE);
+  const viewer = await f.view("window", PANE);
   f.failResizes();
   const error = spyOn(console, "error").mockImplementation(() => {});
-  f.runtime.resize("window", "a", { width: 900, height: 700 });
+  viewer.resize({ width: 900, height: 700 });
   await settle();
   error.mockRestore();
   expect(viewer.errors).toEqual(["Unable to resize this screen: Resize refused."]);

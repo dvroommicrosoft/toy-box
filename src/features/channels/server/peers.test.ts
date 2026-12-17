@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { listPeerChannels } from "./peers";
+import { createPeerChannel, listPeerChannels } from "./peers";
 import { servePeer, setPeers, toyBoxServer } from "@workspace/server/testFixtures";
 import { channelCatalog } from "./testFixtures";
 
@@ -25,4 +25,31 @@ test("lists every answering peer server's channels under its name", async () => 
     { channelId: "apple", name: "Apple", purpose: "Ship the apps.", server: "Studio" },
     { channelId: "web", name: "Web", server: "Studio" },
   ]);
+});
+
+test("creates a channel on the peer server with the given name", async () => {
+  const created: unknown[] = [];
+  const studio = servePeer(
+    toyBoxServer("Studio", async (request) => {
+      if (request.method !== "POST" || new URL(request.url).pathname !== "/api/v1/channels")
+        return new Response("Not found", { status: 404 });
+      created.push(await request.json());
+      return Response.json({ id: "apple", name: "Apple", purpose: "Ship the apps." });
+    }),
+  );
+  setPeers(studio.href);
+  const input = {
+    name: "Apple",
+    purpose: "Ship the apps.",
+    model: { provider: "copilot", name: "gpt-5.5" },
+  };
+
+  expect(await createPeerChannel("Studio", input)).toEqual({
+    channelId: "apple",
+    name: "Apple",
+    purpose: "Ship the apps.",
+    server: "Studio",
+  });
+  expect(created).toEqual([input]);
+  await expect(createPeerChannel("Garage", input)).rejects.toThrow();
 });
