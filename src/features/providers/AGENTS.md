@@ -77,7 +77,6 @@ listed below.
   GitHub Copilot SDK.
 - [`server/codex/`](server/codex/AGENTS.md) implements it through the Codex app-server.
 - [`server/claude/`](server/claude/AGENTS.md) implements it through the Claude Agent SDK.
-- [`INTEGRATION.md`](INTEGRATION.md) records the capability inventory and native limits.
 
 Sessions consumes the [provider contract](server/provider.ts) for native execution and history. It
 owns public IDs, drafts, the binding to native IDs, role policy, tools, instructions, skills,

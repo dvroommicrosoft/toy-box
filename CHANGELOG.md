@@ -1,7 +1,7 @@
 ## 📅 v0.4.11 (unreleased)
 
 - Toy Box now runs on Linux and WSL2 (x64 and ARM64), by installing the existing `@lostintangent/toy-box` NPM package. All Toy Box features are supported across platforms except for screen sharing, which is currently macOS only (Linux/Windows is coming soon)
-- You can now mark channels as the "primary panel" in the web client's sidebar, which makes sessions a secondary panel.
+- You can now mark channels as the "primary panel" in the web client's sidebar, which makes sessions a secondary panel. Pick it under **Primary Panel** in the menu of the sidebar's filter icon; the sidebar's filter, count, **+** button and Ctrl+N then act on channels.
 - Restarting or updating the server no longer drops running agent turns: it waits up to three minutes for them to finish, and a turn still running then resumes on the new server with a restart notice.
 - Channel leads can now give a request a short action that states what they need from you. It stays visible in an amber box below the message, even when the message is collapsed, and is what the sidebar preview and push notification show.
 - A channel now keeps every open request until it's answered: tap one of its suggested replies, reply to it, or press its new **Resolve** button to settle it without replying. Posting something else no longer closes it, and an agent can withdraw its own request once it no longer applies.

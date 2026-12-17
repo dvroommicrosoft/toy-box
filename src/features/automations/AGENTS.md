@@ -95,7 +95,7 @@ ordinary sessions to the runtime and can be opened, streamed, and inspected thro
   managed session teardown and ownership projection. Automations owns its catalog cache;
   [Workspace](../workspace/AGENTS.md) coordinates SSR and the shared update transport.
 - `server/tools.ts` owns the automation's model-facing tools and role instructions. Application
-  composition supplies them to the [session provider boundary](../providers/INTEGRATION.md), and
+  composition supplies them to the [session provider boundary](../providers/AGENTS.md#policies), and
   tools share the UI's input schemas and call the same domain operations.
 - One automation ID identifies the definition, its managed session, and its client status. Preserve that single identity across every layer.
 - Prevent overlap before delivery and advance schedules before dispatch. Session status remains authoritative even if automation metadata persistence fails.
