@@ -21,6 +21,7 @@ const channel: ChannelCatalogEntry = {
   revision: 101,
   inbox: [],
   group: null,
+  disabledTools: [],
 };
 
 const message: ChannelConversationMessage = {

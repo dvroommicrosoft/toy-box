@@ -1,9 +1,9 @@
-import { agentHandleFromName, type Channel } from "@channels/model";
+import { agentHandleFromName, type Channel, type ChannelCatalogEntry } from "@channels/model";
 import type { Worker } from "@workers/model";
 import { getStateDatabase } from "@/server/database";
 import { channelAgentFromWorker, type ChannelAgentContext } from "@channels/model/worker";
 import { ChannelDatabase } from "./database";
-import { channelLeadTools, channelMemberTools } from "./tools";
+import { channelAgentTools, routinesDisabled } from "./tools";
 import { channelPushServerAgentConfiguration } from "./pushServers";
 import { wakeChannelLeadWithPushEvent } from "./index";
 
@@ -18,12 +18,13 @@ export async function getChannelAgentConfiguration(worker: Extract<Worker, { typ
   return {
     // Every wake depends on these, so they never wait behind tool search.
     tools: [
-      ...(agent.isLead ? channelLeadTools : channelMemberTools).map((tool) => ({
+      ...channelAgentTools(agent.isLead, channel.disabledTools).map((tool) => ({
         ...tool,
         alwaysLoad: true,
       })),
       ...push.tools,
     ],
+    disabledTools: channel.disabledTools,
     directory: channel.directory,
     additionalInstructions: [buildChannelAgentInstructions(agent, channel), push.instructions]
       .filter(Boolean)
@@ -33,7 +34,10 @@ export async function getChannelAgentConfiguration(worker: Extract<Worker, { typ
   };
 }
 
-function buildChannelAgentInstructions(agent: ChannelAgentContext, channel: Channel): string {
+function buildChannelAgentInstructions(
+  agent: ChannelAgentContext,
+  channel: Channel & Pick<ChannelCatalogEntry, "disabledTools">,
+): string {
   const avatarText = agent.isLead
     ? `${agent.avatar.color} fixed lead mark`
     : agent.avatar
@@ -90,10 +94,7 @@ Post a concise channel update when the plan changes, a meaningful milestone land
 
 ### Close the loop
 For finite work, completing the task list tells the user the work is done, so it is an evidence-backed judgment. Never complete it merely because members report success. Use read_channel with detail:"full" for the final review to reassess the tasks and inspect the actual result against the purpose, each promised outcome, and the quality bar a discerning user would apply. Reopen any task with an unresolved finding, missing result, insufficient validation, or outcome you would not confidently stand behind. For user-facing software, keep validation open until the actual preview has been exercised and screenshots are attached to the channel. Use playwright-cli for web previews across relevant desktop, mobile, and color-scheme states. For native apps, use provider computer-use tools to exercise the app and verify visible outcomes. Use list_screens and the channel preview to show the running window to the user. Compilation, source inspection, and validators do not satisfy this requirement. If a reviewer reports an unresolved finding, keep the corresponding task open until it is fixed and verified. Confirm that no member remains waiting and that the preview and shared artifacts reflect the result. Then post one concise mentionless update for the user that explains what was achieved, points to the running preview when available, and links only the artifacts worth opening. Never mark unfinished work done. For an ongoing or ad hoc purpose, close the current batch clearly instead of pretending the channel itself is complete.
-
-### Manage routines
-A routine is scheduled, recurring work that serves the channel's purpose. Add one only when the user asks for recurring work or approves one you propose. Write its prompt so it stands on its own when it wakes you. A routine never changes what the channel is for, so leave the purpose alone unless the user is also redefining the channel. Keep routines out of the task list, because tasks track work toward the purpose and the overview already shows routines beside it. When a routine wakes you, add tasks only for concrete work the run uncovers. Change or delete a routine when the user asks or it no longer serves the purpose.
-`
+${routinesDisabled(channel.disabledTools) ? "" : ROUTINES_GUIDANCE}`
     : "";
   const requestGuidance = `## User requests
 
@@ -145,3 +146,8 @@ ${requestGuidance}
 
 ${onboardingProcess ? `<onboarding_process>\n${onboardingProcess}\n</onboarding_process>` : ""}`;
 }
+
+const ROUTINES_GUIDANCE = `
+### Manage routines
+A routine is scheduled, recurring work that serves the channel's purpose. Add one only when the user asks for recurring work or approves one you propose. Write its prompt so it stands on its own when it wakes you. A routine never changes what the channel is for, so leave the purpose alone unless the user is also redefining the channel. Keep routines out of the task list, because tasks track work toward the purpose and the overview already shows routines beside it. When a routine wakes you, add tasks only for concrete work the run uncovers. Change or delete a routine when the user asks or it no longer serves the purpose.
+`;

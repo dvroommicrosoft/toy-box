@@ -15,6 +15,8 @@ import {
   resolveChannelAgentId,
   isForUser,
   CHANNEL_INBOX_LIMIT,
+  CHANNEL_DISABLEABLE_TOOLS,
+  type ChannelDisableableTool,
   type Channel,
   type ChannelCatalogEntry,
   type ChannelEvent,
@@ -133,6 +135,7 @@ export class ChannelDatabase {
         INSERT INTO channels ${db({
           id,
           ...channelColumns(input),
+          disabled_tools: JSON.stringify(input.disabledTools ?? []),
           updated_at: lead.createdAt,
         })}
       `;
@@ -142,20 +145,33 @@ export class ChannelDatabase {
     });
   }
 
-  /** A Channel with the group the user filed it in. */
+  /** A Channel with the group the user filed it in and the tools its agents don't receive. */
   async getChannel(
     channelId: string,
-  ): Promise<(Channel & Pick<ChannelCatalogEntry, "group">) | null> {
+  ): Promise<(Channel & Pick<ChannelCatalogEntry, "group" | "disabledTools">) | null> {
     const [row] = await readChannelRows(this.db, channelId);
-    return row ? { ...channelFromRow(row), group: row.group_name } : null;
+    return row
+      ? {
+          ...channelFromRow(row),
+          group: row.group_name,
+          disabledTools: disabledToolsFromRow(row),
+        }
+      : null;
   }
 
-  async editChannel({ channelId, group, ...changes }: EditChannelInput) {
+  async editChannel({ channelId, group, disabledTools, ...changes }: EditChannelInput) {
     return inStateTransaction(this.db, async (db) => {
       const channel = await requireChannel(db, channelId);
-      // A group files the Channel in the user's lists, so it's neither activity nor a transcript change.
+      // A group files the Channel in the user's lists, and disabled tools configure its agents'
+      // next turns, so neither is activity nor a transcript change.
       if (group !== undefined) {
         await db`UPDATE channels SET group_name = ${group} WHERE id = ${channelId}`;
+      }
+      if (disabledTools !== undefined) {
+        await db`
+          UPDATE channels SET disabled_tools = ${JSON.stringify(disabledTools)}
+          WHERE id = ${channelId}
+        `;
       }
       return updateChannelFields(db, channel, changes, { type: "user" });
     });
@@ -969,8 +985,8 @@ async function recordChannelChange<Event extends ChannelEvent>(
       WHERE id = ${channel.id}
     `;
   }
-  const [row] = await db<Pick<ChannelRow, "revision" | "group_name">[]>`
-    SELECT revision, group_name FROM channels WHERE id = ${channel.id}
+  const [row] = await db<Pick<ChannelRow, "revision" | "group_name" | "disabled_tools">[]>`
+    SELECT revision, group_name, disabled_tools FROM channels WHERE id = ${channel.id}
   `;
   if (!row) throw new NotFoundError("Channel");
   return { channelId: channel.id, events, channel: await readCatalogEntry(db, channel, row) };
@@ -1160,9 +1176,15 @@ async function getAgent(db: Bun.SQL, agentId: string) {
 async function readCatalogEntry(
   db: Bun.SQL,
   channel: Omit<Channel, "tasks">,
-  { revision, group_name }: Pick<ChannelRow, "revision" | "group_name">,
+  row: Pick<ChannelRow, "revision" | "group_name" | "disabled_tools">,
 ): Promise<ChannelCatalogEntry> {
-  return { ...channel, revision, inbox: await readInbox(db, channel), group: group_name };
+  return {
+    ...channel,
+    revision: row.revision,
+    inbox: await readInbox(db, channel),
+    group: row.group_name,
+    disabledTools: disabledToolsFromRow(row),
+  };
 }
 
 /** The lead's open requests and the newest unread messages for the user, oldest first and without
@@ -1308,6 +1330,7 @@ type ChannelRow = {
   updated_at: string;
   bookmarks: string;
   group_name: EntityGroup;
+  disabled_tools: string;
 };
 
 type ChannelMessageRow = {
@@ -1372,6 +1395,13 @@ function channelMetadataFromRow(row: ChannelRow): Omit<Channel, "tasks"> {
     requestSequence: row.request_sequence,
     updatedAt: row.updated_at,
   };
+}
+
+/** A tool a later version no longer offers stays off by being forgotten, never by failing the read. */
+function disabledToolsFromRow({ disabled_tools }: Pick<ChannelRow, "disabled_tools">) {
+  return (JSON.parse(disabled_tools) as unknown[]).filter((tool): tool is ChannelDisableableTool =>
+    CHANNEL_DISABLEABLE_TOOLS.includes(tool as ChannelDisableableTool),
+  );
 }
 
 async function requireChannelWorker(

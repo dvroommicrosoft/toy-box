@@ -111,6 +111,9 @@ export type ChannelCatalogEntry = Omit<Channel, "tasks"> & {
    *  often than the entry, so after the catalog opens an update carries it only when it changed. */
   inbox: ChannelConversationMessage[];
   group: EntityGroup;
+  /** Tools its lead and members don't receive. Like its group, it's configuration rather than
+   *  Channel state, so changing it moves no revision. */
+  disabledTools: ChannelDisableableTool[];
 };
 
 /** How many unread messages an inbox holds besides its open requests; the Channel holds the rest. */
@@ -537,6 +540,36 @@ export type ChannelSubscriptionEvent =
   | ChannelEvent
   | { type: "deleted"; channelId: string };
 
+/** The lead's and members' tools a Channel can turn off. read_channel and finish_agent_turn carry
+ *  every turn, so they always stay. */
+export const CHANNEL_DISABLEABLE_TOOLS = [
+  "read_channel_history",
+  "resolve_question",
+  "set_agent_status",
+  "react_to_channel_message",
+  "share_channel_artifact",
+  "run_wake_command",
+  "send_channel_message",
+  "create_channel_members",
+  "update_channel_member",
+  "remove_channel_member",
+  "update_channel",
+  "edit_channel_tasks",
+  "set_routine",
+  "delete_routine",
+  "remove_channel_artifact",
+  "list_channels",
+  "create_channel",
+  "message_channel_lead",
+  "update_member",
+] as const;
+export type ChannelDisableableTool = (typeof CHANNEL_DISABLEABLE_TOOLS)[number];
+
+/** Tools the Channel's agents don't receive, unique and in the order given. */
+export const channelDisabledToolsSchema = z
+  .array(z.enum(CHANNEL_DISABLEABLE_TOOLS))
+  .transform((tools) => [...new Set(tools)]);
+
 export const createChannelInputSchema = z
   .object({
     name: channelNameSchema,
@@ -545,6 +578,7 @@ export const createChannelInputSchema = z
       .describe("What the channel is for. Omit it to let the lead ask the user."),
     directory: channelDirectorySchema.optional(),
     model: modelConfigurationSchema,
+    disabledTools: channelDisabledToolsSchema.optional(),
   })
   .strict();
 
@@ -586,9 +620,10 @@ export const editChannelInputSchema = channelChangesSchema
   .extend({
     ...channelIdentitySchema.shape,
     group: entityGroupSchema.optional(),
+    disabledTools: channelDisabledToolsSchema.optional(),
   })
   .refine(({ channelId: _channelId, ...changes }) => hasChanges(changes), {
-    message: "Change the channel name, purpose, lead model, or group.",
+    message: "Change the channel name, purpose, lead model, group, or disabled tools.",
   });
 
 export const updateChannelInputSchema = channelChangesSchema

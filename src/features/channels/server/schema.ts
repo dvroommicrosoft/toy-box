@@ -203,4 +203,9 @@ export default [
     )
     WHERE attachments IS NOT NULL;
   `,
+  // The lead's and members' tools the Channel turns off, as a JSON array of tool names.
+  `
+    ALTER TABLE channels
+      ADD COLUMN disabled_tools TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(disabled_tools));
+  `,
 ];

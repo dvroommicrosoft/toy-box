@@ -421,7 +421,7 @@ Each `routes/v1/` file answers with the same operation as browser RPC.
 | `GET /channels`                                    | the catalog as JSON, or an SSE stream with `Accept: text/event-stream` |
 | `POST /channels`                                   | creates a Channel and starts its lead (201)                            |
 | `GET /channels/:id`                                | the detail SSE stream                                                  |
-| `PATCH`, `DELETE /channels/:id`                    | edits its name, purpose, lead model, or group, or deletes it (204)     |
+| `PATCH`, `DELETE /channels/:id`                    | edits its name, purpose, model, group, or tools, or deletes it (204)   |
 | `GET …/messages?before=<sequence>`                 | up to 100 older messages with the revision they were read at           |
 | `POST …/messages`                                  | posts a user message (201), idempotent by its client `id`              |
 | `POST …/read`                                      | advances the user's read position and returns `seenThrough`            |
@@ -434,7 +434,8 @@ Each `routes/v1/` file answers with the same operation as browser RPC.
 | `POST …/lead-messages`                             | a peer lead's message, answered 204 once this lead accepts it          |
 
 All paths are under `/api/v1`. The catalog is `{ channels, members, lead, working }`. Each entry
-carries its detail revision, inbox, and group but no tasks, which only the detail stream carries.
+carries its detail revision, inbox, group, and `disabledTools` but no tasks, which only the detail
+stream carries.
 An inbox changes far less often than its entry, so `channel.upserted` carries it only when a commit
 changes it, and otherwise the client keeps the one it has.
 `lead` is the one profile every lead shares, and `working` lists the agents whose Sessions are
@@ -492,9 +493,17 @@ that names no open request, changes nothing and also returns 204.
 Native clients manage Channels through the same operations as the browser's channel menu, member
 editor, mention completion, and routine actions:
 
-- `POST /api/v1/channels` creates a Channel from `{ name, purpose?, directory?, model }` and starts
-  its lead (201 with the Channel). `PATCH /api/v1/channels/:channelId` edits its name, purpose, or
-  lead model and returns the Channel, and `DELETE` removes it (204).
+- `POST /api/v1/channels` creates a Channel from `{ name, purpose?, directory?, model,
+  disabledTools? }` and starts its lead (201 with the Channel). `PATCH /api/v1/channels/:channelId`
+  edits its name, purpose, lead model, group, or `disabledTools` and returns the Channel, and
+  `DELETE` removes it (204).
+- `disabledTools` names channel agent tools its lead and members don't get, such as
+  `["set_routine", "delete_routine"]` for a Channel without routines. Names must come from
+  `CHANNEL_DISABLEABLE_TOOLS`, every lead and member tool except `read_channel` and
+  `finish_agent_turn`, or the request answers 400. `[]` turns them all back on, and a Channel
+  without the field has every tool. A change reaches each agent on its next turn, which reconnects
+  with the new tool set. With both routine tools off, the lead's instructions drop the routines
+  guidance, and `read_channel` `detail: "full"` omits `routines` while the Channel has none.
 - `POST …/members` creates a member from `{ name, role?, model? }` and starts its onboarding (201
   with the member). Its model is fixed when it's created, from the workspace default unless one is
   given, so changing the default never moves a member. `PATCH …/members/:agentId` changes its name,
@@ -731,7 +740,8 @@ the pane, such as in the sidebar's inbox card. Every agent reference, whether an
   use ordinary Session delivery, with no durable outbox.
 - A group files the Channel in the user's lists. Pinned or archived, its `group` lives on the row
   and the catalog entry but not on `Channel`, so grouping moves no `updatedAt`, revision, or detail
-  event, and an archived Channel works exactly as before.
+  event, and an archived Channel works exactly as before. `disabledTools` is the same kind of
+  catalog-only configuration: stored on the row and the catalog entry, never in the transcript.
 - Agent IDs are unique across the server. An agent's ID is its Session ID, so clients join presence,
   rosters, and activity by ID alone.
 

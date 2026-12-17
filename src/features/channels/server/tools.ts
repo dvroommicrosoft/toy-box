@@ -26,6 +26,7 @@ import {
   updateChannelInputSchema,
   channelReadDetailSchema,
   type ChannelReadDetail,
+  type ChannelDisableableTool,
   type Channel,
   type ChannelMessage,
   type ChannelMessageSender,
@@ -65,7 +66,7 @@ const listChannelsTool = defineTool("list_channels", {
 const createChannelTool = defineTool("create_channel", {
   description:
     "Creates a channel with an intrinsic lead. With a purpose, the lead starts working toward it immediately. Without one, the lead asks the user what they want to work on. The model configures the lead. The working directory is optional. To create it on another of the owner's Toy Box servers, name that server, pick the model from list_models for it, and use a directory on that machine.",
-  parameters: createChannelInputSchema.extend({
+  parameters: createChannelInputSchema.omit({ disabledTools: true }).extend({
     server: z
       .string()
       .min(1)
@@ -598,10 +599,13 @@ function channelReadContextForTool(
           model: member.model,
         })),
         artifacts: result.artifacts.map(artifactForTool),
-        routines: result.routines.map(({ id, ...routine }) => ({
-          routineId: id,
-          ...routine,
-        })),
+        // A Channel that turned routines off and has none has nothing to say about them.
+        ...((result.routines.length > 0 || !routinesDisabled(result.channel.disabledTools)) && {
+          routines: result.routines.map(({ id, ...routine }) => ({
+            routineId: id,
+            ...routine,
+          })),
+        }),
       };
   }
 }
@@ -729,6 +733,18 @@ export const channelMemberTools = [
   sendChannelMessageTool,
   updateMemberTool,
 ];
+
+/** The lead's or a member's tools, less those its Channel turned off. */
+export function channelAgentTools(isLead: boolean, disabledTools: readonly string[]) {
+  return (isLead ? channelLeadTools : channelMemberTools).filter(
+    ({ name }) => !disabledTools.includes(name),
+  );
+}
+
+/** Without both routine tools, the lead can't keep routines, so nothing describes them. */
+export function routinesDisabled(disabledTools: readonly ChannelDisableableTool[]) {
+  return disabledTools.includes("set_routine") && disabledTools.includes("delete_routine");
+}
 
 export const channelTools = [
   listChannelsTool,

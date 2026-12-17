@@ -44,7 +44,7 @@ export async function getSessionConfiguration(sessionId: string) {
   const { sessionType, worker } = await resolveSessionType(sessionId);
   if (worker?.type === "channel") {
     const { getChannelAgentConfiguration } = await import("@channels/server/agent");
-    const configuration = await getChannelAgentConfiguration(worker);
+    const { disabledTools, ...configuration } = await getChannelAgentConfiguration(worker);
     return {
       ...configuration,
       sessionType,
@@ -61,6 +61,7 @@ export async function getSessionConfiguration(sessionId: string) {
         configuration.model,
         configuration.directory,
         configuration.additionalInstructions,
+        disabledTools,
       ]),
     };
   }

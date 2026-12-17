@@ -382,6 +382,23 @@ test("property events carry exactly the value their field allows", () => {
   ).toBe(false);
 });
 
+test("channels may disable known agent tools, deduplicated, but never reading or finishing a turn", () => {
+  const model = { provider: "copilot", name: "gpt-5.5" };
+  const create = (disabledTools: unknown) =>
+    createChannelInputSchema.safeParse({ name: "Quiet", model, disabledTools });
+  expect(create(["set_routine", "delete_routine", "set_routine"]).data?.disabledTools).toEqual([
+    "set_routine",
+    "delete_routine",
+  ]);
+  expect(create(undefined).data?.disabledTools).toBeUndefined();
+  for (const disabledTools of [["read_channel"], ["finish_agent_turn"], ["nope"], "set_routine"]) {
+    expect(create(disabledTools).success).toBe(false);
+  }
+  expect(
+    editChannelInputSchema.safeParse({ channelId: "channel", disabledTools: [] }).success,
+  ).toBe(true);
+});
+
 test("channel edits change only allowed properties", () => {
   expect(
     editChannelInputSchema.safeParse({
