@@ -25,6 +25,11 @@ Workspace owns whether the terminal is visible and where it's placed: its route 
 - A shell no socket shows lives until it has written nothing for Thrush's default 5 minutes, so
   returning to the tab resumes it, even one left building or serving.
 - Ending a shell, through Close, the idle timeout or shutdown, closes its PTY, which hangs it up.
+- A shell that can't start, such as a shell setting that names no program, writes why in red and
+  stays open, since a shell that ended would close the pane before its user reads it. Close
+  dismisses it, and reopening the pane tries again.
+- Past Thrush's 16 shells, a new one ends the detached shell idle longest. When every shell has a
+  client, the new tab waits and connects once one lets go.
 
 ## Client
 
