@@ -112,7 +112,7 @@ test("the lead receives a server's tools and instructions, and its pushes as eve
   }
 });
 
-test("a server that stops while starting is reported with what it wrote to stderr", async () => {
+test("a server that stops while starting is reported with its stderr, in the log and as a workspace problem that closing the channel's servers clears", async () => {
   const directory = await channelDirectory({
     servers: {
       broken: {
@@ -129,6 +129,11 @@ test("a server that stops while starting is reported with what it wrote to stder
     );
     expect(tools).toEqual([]);
     expect(String(logged.mock.calls[0]?.[1])).toContain("token refused");
+    const problems = getProblems().filter(({ id }) => id.startsWith("channel-push:channel-2:"));
+    expect(problems.map(({ id }) => id)).toEqual(["channel-push:channel-2:broken"]);
+    expect(problems[0]!.message).toContain("token refused");
+    await closeChannelPushServers("channel-2");
+    expect(getProblems().filter(({ id }) => id.startsWith("channel-push:channel-2"))).toEqual([]);
   } finally {
     logged.mockRestore();
   }
@@ -144,28 +149,6 @@ test("a server that failed to start is retried by the next call", async () => {
     await channelPushServerAgentConfiguration(channel, () => {});
     await channelPushServerAgentConfiguration(channel, () => {});
     expect(logged).toHaveBeenCalledTimes(2);
-  } finally {
-    logged.mockRestore();
-  }
-});
-
-test("a failed start becomes a workspace problem that closing the channel's servers clears", async () => {
-  const directory = await channelDirectory({
-    servers: {
-      broken: {
-        command: process.execPath,
-        args: ["-e", "console.error('token refused'); process.exit(40)"],
-      },
-    },
-  });
-  const logged = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    await channelPushServerAgentConfiguration({ id: "channel-4", directory }, () => {});
-    const problems = getProblems().filter(({ id }) => id.startsWith("channel-push:channel-4:"));
-    expect(problems.map(({ id }) => id)).toEqual(["channel-push:channel-4:broken"]);
-    expect(problems[0]!.message).toContain("token refused");
-    await closeChannelPushServers("channel-4");
-    expect(getProblems().filter(({ id }) => id.startsWith("channel-push:channel-4"))).toEqual([]);
   } finally {
     logged.mockRestore();
   }

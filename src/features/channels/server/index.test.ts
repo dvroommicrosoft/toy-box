@@ -865,8 +865,8 @@ async function channelWithUnreadMessage() {
 const readContents = (read: Awaited<ReturnType<typeof readChannel>>) =>
   read.messages.map(({ content }) => content);
 
-test("an agent read whose result fails to build leaves its messages unread", async () => {
-  const { agentId } = await channelWithUnreadMessage();
+test("an agent read advances its cursor past what it returned, only once its result is built", async () => {
+  const { agentId, message } = await channelWithUnreadMessage();
   const failure = new Error("projection failed");
   await expect(
     readChannelUnread(agentId, "full", () => {
@@ -874,11 +874,6 @@ test("an agent read whose result fails to build leaves its messages unread", asy
     }),
   ).rejects.toBe(failure);
   expect((await requireChannelAgent(agentId)).seenThrough).toBe(0);
-  expect(await readChannelUnread(agentId, "full", readContents)).toEqual(["Start here."]);
-});
-
-test("an agent read advances its cursor past what it returned", async () => {
-  const { agentId, message } = await channelWithUnreadMessage();
   expect(await readChannelUnread(agentId, "full", readContents)).toEqual(["Start here."]);
   expect((await requireChannelAgent(agentId)).seenThrough).toBe(message.sequence);
   expect(await readChannelUnread(agentId, "full", readContents)).toEqual([]);
