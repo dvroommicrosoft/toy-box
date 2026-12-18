@@ -15,7 +15,7 @@ import {
   type SessionConfiguration,
   type SessionProvider,
 } from "@providers/server/provider";
-import { startCopilotClient, stopCopilotClient } from "./client";
+import { copilotClientLifetime, startCopilotClient, stopCopilotClient } from "./client";
 import {
   connectCopilotSession,
   holdNativeEvents,
@@ -108,7 +108,7 @@ export const copilotProvider: SessionProvider = {
       name: configuration.name || undefined,
     });
     try {
-      return await connect(session, configuration.allowUserQuestions, early);
+      return await connect(client, session, configuration.allowUserQuestions, early);
     } catch (error) {
       await client.deleteSession(session.sessionId).catch(console.error);
       throw error;
@@ -118,7 +118,7 @@ export const copilotProvider: SessionProvider = {
     const client = await startCopilotClient();
     const early = holdNativeEvents();
     const native = await client.resumeSession(nativeId, nativeConfiguration(configuration, early));
-    const connection = await connect(native, configuration.allowUserQuestions, early);
+    const connection = await connect(client, native, configuration.allowUserQuestions, early);
     const { model } = configuration;
     // Workaround (Copilot CLI 1.0.114; listed in providers/AGENTS.md): resume keeps the session's
     // last effort when the configuration names none, even one the resumed model rejects. Remove
@@ -179,13 +179,14 @@ export function toSubscription(plan: string, quotas: CopilotQuotas): ProviderSub
 }
 
 async function connect(
+  client: CopilotClient,
   session: CopilotSession,
   allowUserQuestions: boolean,
   early: ReturnType<typeof holdNativeEvents>,
 ) {
   if (allowUserQuestions)
     await session.rpc.eventLog.registerInterest({ eventType: "user_input.requested" });
-  return connectCopilotSession(session, early);
+  return connectCopilotSession(session, early, copilotClientLifetime(client));
 }
 
 async function withCopilotSession<T>(

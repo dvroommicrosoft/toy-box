@@ -4,6 +4,11 @@ This provider runs the installed GitHub Copilot CLI through `@microsoft/copilot-
 owner's existing login. It reuses the Sessions UUID as its native session ID, and it owns no Toy Box
 storage.
 
+`client.ts` shares one CLI process with every session and catalog request, and replaces it when it
+exits or its connection closes, backing off when CLIs keep dying. A connection learns its client
+was lost: it ends the running turn with an error and reports later calls unavailable, so Sessions
+resumes the session on the fresh CLI.
+
 Native SQL todos, event aliases, permissions, and non-authoritative background tool completions
 stay inside this implementation, so nothing Copilot-specific crosses the Sessions contract.
 

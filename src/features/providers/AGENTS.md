@@ -106,6 +106,12 @@ credentials, failed when discovery throws, and otherwise ready. A failure keeps 
 visible until an Update or restart rediscovers it, and a signed-out provider keeps its sessions but
 offers no models.
 
+A provider's shared process recovers without a server restart. When the Copilot CLI exits or its
+connection closes, the client is retired and the log records the exit code or signal and the tail of
+its stderr. The next caller spawns a fresh CLI, waiting 1s, 5s, then 30s when each CLI in a row died
+within a minute. A turn running on the lost CLI ends with an error, and the session's next send
+reports its connection unavailable, so Sessions resumes it on the fresh CLI and retries once.
+
 An unchanged version after Update doesn't prove the CLI is current, since some installers need
 manual updates. Running native processes keep their version, so restart Toy Box after installing,
 removing, or updating a CLI.
@@ -190,6 +196,11 @@ check the list whenever a provider is upgraded:
   plugins (seen through CLI 1.0.117), so the client registers the running CLI version's cached
   computer-use plugin at start and the CLI applies the user's opt-in. Remove when headless servers
   load bundled plugins.
+- Copilot CLI exit (`server/copilot/client.ts`): the SDK exposes neither its CLI process nor an
+  event when that process exits, and reports a closed connection only through error messages (seen
+  through SDK 2.0.5). The client reads the SDK's private `cliProcess` to log and retire a CLI as
+  soon as it exits, and matches those messages to retire one whose connection closed. Remove once
+  the SDK reports runtime exits and disconnections.
 - Claude abort (`server/claude/connection.ts`): `Query.interrupt()` is typed without the
   `cancelQueued` option its runtime sends as `cancel_queued` (seen through SDK 0.3.333), so Stop
   expects a type error to cancel queued steers. Typecheck fails once the SDK types the option.

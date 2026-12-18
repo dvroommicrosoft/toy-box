@@ -1,8 +1,12 @@
 import type { CopilotSession, SessionEvent as SdkEvent } from "@microsoft/copilot-sdk";
 import type { ModelConfiguration } from "@providers/model";
-import type { SessionConnection } from "@providers/server/provider";
+import {
+  SessionConnectionUnavailableError,
+  type SessionConnection,
+} from "@providers/server/provider";
 import { encodeSystemMessage } from "@sessions/model/systemMessages";
 import { toSdkAttachments } from "./attachments";
+import type { CopilotClientLifetime } from "./client";
 import { createCopilotProjector } from "./projector";
 
 /** The first subscriber receives persisted native events, such as start and resume, that precede it. */
@@ -20,11 +24,17 @@ export function holdNativeEvents() {
   };
 }
 
-/** Native SDK event and RPC details never cross the Sessions contract. */
+/** Native SDK event and RPC details never cross the Sessions contract. A session whose client is
+ *  lost ends its turn with that error, and its later calls ask Sessions to resume it afresh. */
 export function connectCopilotSession(
   native: CopilotSession,
   early: ReturnType<typeof holdNativeEvents>,
+  client?: CopilotClientLifetime,
 ): SessionConnection {
+  const unavailable = (error: unknown) =>
+    client?.disconnected(error)
+      ? new SessionConnectionUnavailableError("The Copilot CLI disconnected.", { cause: error })
+      : error;
   let sending: Promise<unknown> | undefined;
   /** Settles once the CLI takes up the send that starts a turn. */
   let starting: (ReturnType<typeof Promise.withResolvers<void>> & { clientId: string }) | undefined;
@@ -36,6 +46,11 @@ export function connectCopilotSession(
       starting = undefined;
     }
   });
+  // A lost CLI never takes up the send, so nothing waits for it.
+  void client?.lost.then(() => {
+    starting?.resolve();
+    starting = undefined;
+  });
   return {
     nativeId: native.sessionId,
     onEvent(listener) {
@@ -46,7 +61,15 @@ export function connectCopilotSession(
         else for (const projected of project(event)) listener(projected);
       };
       for (const event of early.release()) forward(event);
-      return native.on(forward);
+      let subscribed = true;
+      void client?.lost.then((error) => {
+        if (subscribed) listener({ type: "end", reason: "error", error: error.message });
+      });
+      const unsubscribe = native.on(forward);
+      return () => {
+        subscribed = false;
+        unsubscribe();
+      };
     },
     async send(message) {
       const turn = message.immediate
@@ -69,16 +92,20 @@ export function connectCopilotSession(
       // A rejected send starts no turn.
       await sending.catch((error: unknown) => {
         turn?.resolve();
-        throw error;
+        throw unavailable(error);
       });
     },
     // The native switch keeps an effort it omits, so a configuration without one clears it.
     async setModel(model: ModelConfiguration) {
-      await native.rpc.model.switchTo({
-        modelId: model.name,
-        ...toSdkSetModelOptions(model),
-        reasoningEffort: model.reasoningEffort ?? null,
-      });
+      await native.rpc.model
+        .switchTo({
+          modelId: model.name,
+          ...toSdkSetModelOptions(model),
+          reasoningEffort: model.reasoningEffort ?? null,
+        })
+        .catch((error: unknown) => {
+          throw unavailable(error);
+        });
     },
     async answerQuestion({ requestId, answer, wasFreeform }) {
       return (
@@ -91,7 +118,10 @@ export function connectCopilotSession(
     async abort() {
       await sending?.catch(() => undefined);
       await starting?.promise;
-      await native.abort();
+      // A lost CLI has nothing left to stop.
+      await native.abort().catch((error: unknown) => {
+        if (!client?.disconnected(error)) throw error;
+      });
     },
     disconnect() {
       starting?.resolve();
