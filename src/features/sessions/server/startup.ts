@@ -1,17 +1,24 @@
 import type { SessionMessage } from "@sessions/model";
 import { fileWatcher } from "@files/server/watcher";
 import { resumeOwnedSession } from "@/server/managedSessions";
-import { recordSessionFailure, refreshSessionArtifacts } from "./runtime";
+import { logQuietSessions, recordSessionFailure, refreshSessionArtifacts } from "./runtime";
 import { takeInterruptions } from "./state/interruptions";
 import { readGroupedSessionIds } from "./state/sessions";
 import { retainSessionSnapshots } from "./state/snapshots";
 
-/** Keep artifacts current, and keep pinned sessions' snapshots warm as durable interest. */
+const QUIET_SESSION_CHECK_MS = 60_000;
+
+/** Keep artifacts current, keep pinned sessions' snapshots warm as durable interest, and log
+ *  live sessions that have gone quiet. */
 export default async function startSessions(): Promise<VoidFunction> {
   const stopObserving = fileWatcher.observeArtifacts(refreshSessionArtifacts);
+  const quietCheck = setInterval(() => logQuietSessions(), QUIET_SESSION_CHECK_MS);
   void retainSessionSnapshots(await readGroupedSessionIds("pinned"));
   void resumeInterruptedSessions();
-  return stopObserving;
+  return () => {
+    clearInterval(quietCheck);
+    stopObserving();
+  };
 }
 
 /** Resume each session a server stop interrupted, once: its record is taken before it resumes.

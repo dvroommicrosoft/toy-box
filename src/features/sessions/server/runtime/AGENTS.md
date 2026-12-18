@@ -78,6 +78,8 @@ Callers create, recreate, or deliver without subscribing, and subscribe separate
 
 `SessionExecution` is the live runtime for one session. It owns the provider connection instance, canonical state, queued messages, completion waiters, and event log for that execution lifetime.
 
+**Quiet sessions.** A model call or a tool can run for minutes without a provider event, so the runtime never stops a quiet execution. Once a minute, Sessions' startup sweeps the live executions, and one with no provider event for `QUIET_SESSION_LOG_MS` (10 minutes) logs a warning naming its session ID, native ID, status, and queued count, unless a blocking question holds it. It logs once per quiet stretch, then logs how long the gap lasted when events resume, so a session that looked stuck leaves evidence of when and how long.
+
 A managed feature may run work before its execution exists. `expectSessionCompletion` lets that work's completion answer ID-based waits from before publication and retains its settlement briefly, so a caller cannot miss an execution that starts, finishes, and is deleted quickly. A later execution of the session replaces it for new waits. The [Workers feature](../../../workers/AGENTS.md) owns the admission and lifetime policy that uses this capability.
 
 Managed features supervise sessions because their terminal policies differ. The runtime centralizes execution and exact completion; scenario-specific policy stays with its owner rather than entering an enum, strategy interface, or alternate execution model.

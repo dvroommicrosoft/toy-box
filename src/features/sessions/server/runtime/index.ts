@@ -122,6 +122,13 @@ export function isSessionRunning(sessionId: string): boolean {
   return executions.has(sessionId);
 }
 
+/** Log each live session that has gone quiet past the bound, so a stall leaves its session ID. */
+export function logQuietSessions(now = Date.now()): void {
+  for (const execution of executions.values()) {
+    if (execution instanceof SessionExecution) execution.logIfQuiet(now);
+  }
+}
+
 /** Answer at once, without waiting out a start. Nothing queues before the first turn opens. */
 export function getSessionRuntimeStatus(sessionId: string) {
   const execution = executions.get(sessionId);

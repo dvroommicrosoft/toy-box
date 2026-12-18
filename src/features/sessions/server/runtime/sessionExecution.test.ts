@@ -1,5 +1,5 @@
 import { SessionNotFoundError, type SessionConnection } from "@providers/server/provider";
-import { afterAll, describe, expect, jest, mock, onTestFinished, test } from "bun:test";
+import { afterAll, describe, expect, jest, mock, onTestFinished, spyOn, test } from "bun:test";
 import { deleteSessionFiles, writeSessionArtifact } from "../artifacts";
 import * as realSessionProviders from "@sessions/server/providers";
 import * as realSessionRegistry from "@sessions/server/state/registry";
@@ -217,7 +217,7 @@ const {
   rewindSession,
   waitForSessions,
 } = await import("./index");
-const { SessionExecution } = await import("./sessionExecution");
+const { QUIET_SESSION_LOG_MS, SessionExecution } = await import("./sessionExecution");
 
 describe("SessionExecution lifecycle", () => {
   test("title events update workspace metadata without entering the session stream", async () => {
@@ -1777,6 +1777,63 @@ describe("rewindSession", () => {
       type: "session.touched",
       sessionId: "session-rewind",
     });
+  });
+});
+
+describe("SessionExecution quiet log", () => {
+  test("logs a live session quiet past the bound once per quiet stretch, with its IDs", async () => {
+    const sessionId = "session-quiet-log";
+    cleanUpExecutionAfterTest(sessionId);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const { session, emit } = makeControllableSession({ nativeId: "native-quiet" });
+    const execution = createExecution(sessionId, session);
+    await execution.deliver(userMessage("Run the build."));
+    await execution.deliver(userMessage("Then the tests."));
+    const bound = QUIET_SESSION_LOG_MS;
+
+    expect(execution.logIfQuiet(Date.now() + bound - 60_000)).toBe(false);
+    expect(execution.logIfQuiet(Date.now() + bound + 60_000)).toBe(true);
+    expect(warn).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /^Session session-quiet-log \(native native-quiet\): thinking with no provider events for 1[01] min, 1 queued\.$/,
+      ),
+    );
+    expect(execution.logIfQuiet(Date.now() + 2 * bound)).toBe(false);
+
+    emit({ type: "status", status: "thinking" });
+    expect(warn).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Session session-quiet-log: provider events resumed after \d+ min\.$/),
+    );
+    expect(execution.logIfQuiet(Date.now() + bound + 60_000)).toBe(true);
+
+    execution.finish();
+    expect(execution.logIfQuiet(Date.now() + 2 * bound)).toBe(false);
+  });
+
+  test("doesn't log a session waiting on a blocking question", async () => {
+    const sessionId = "session-quiet-question";
+    cleanUpExecutionAfterTest(sessionId);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const { session, emit } = makeControllableSession();
+    const execution = createExecution(sessionId, session);
+    await execution.deliver(userMessage("Pick a database."));
+    emit({
+      type: "tool_start",
+      toolCallId: "question-1",
+      toolName: "ask_user",
+      arguments: { question: "Which database?", choices: ["SQLite"] },
+    });
+    emit({
+      type: "question_requested",
+      toolCallId: "question-1",
+      requestId: "request-1",
+      question: { question: "Which database?", choices: ["SQLite"], allowFreeform: true },
+    });
+
+    expect(execution.logIfQuiet(Date.now() + 2 * QUIET_SESSION_LOG_MS)).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

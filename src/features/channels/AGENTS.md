@@ -355,7 +355,14 @@ the catalog's `working`.
 A turn start clears only a prior waiting status. Session completion clears any remaining working
 status, and startup clears working statuses left behind by inactive executions. `finish_agent_turn`
 clears active status and its projected activity reaction, or leaves a waiting status, optionally
-with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn.
+with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn,
+though Copilot first waits for a sync shell called in the same batch. Every wake reaches a working
+agent as an immediate message, which its provider takes up at its next step. Copilot's sync shell
+yields to it at once, but a root model call holds it until the call returns, so a slow provider can
+leave an agent working with wakes pending and no events. The Sessions runtime logs such a quiet session's ID
+after ten minutes. When an agent is truly stuck, "Reload agents", or
+`POST /api/v1/channels/:channelId/reload` ([Management](#management)), restarts every agent's
+session and keeps everything the Channel holds.
 A run whose `session.unread` carries an error, a provider refusal or usage limit included, appends
 an `agent_turn_failed` system message with the full error, sets an `error` status holding it on one
 line, truncated to `CHANNEL_STATUS_TEXT_LIMIT`, and sends an error push. The status stays through

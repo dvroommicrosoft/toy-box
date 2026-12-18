@@ -43,6 +43,10 @@ const MAX_REPLAY_EVENTS = 1500;
 // macOS privacy prompt, must not keep its session running, so Stop finishes without it.
 const PROVIDER_ABORT_TIMEOUT_MS = 5_000;
 
+// A model call or tool can run quietly for minutes. One quieter than this is logged once, so a
+// session that looks stuck leaves evidence of what it was waiting on.
+export const QUIET_SESSION_LOG_MS = 10 * 60_000;
+
 // The runtime holds each execution until it settles and calls onSettled, so a held execution is
 // always active or reconnectable.
 export class SessionExecution {
@@ -68,6 +72,8 @@ export class SessionExecution {
   #providerAbort?: Promise<void>;
   #finished = false;
   readonly #backgroundAgents = new Set<string>();
+  #lastProviderEventAt = Date.now();
+  #quietLogged = false;
 
   constructor(
     sessionId: string,
@@ -221,6 +227,20 @@ export class SessionExecution {
     return this.#sessionState;
   }
 
+  /** Logs, once per quiet stretch, a live execution that has had no provider event for `boundMs`.
+   *  A blocking question is quiet by design. Returns whether it logged. */
+  logIfQuiet(now = Date.now(), boundMs = QUIET_SESSION_LOG_MS): boolean {
+    const quietMs = now - this.#lastProviderEventAt;
+    if (this.#finished || this.#quietLogged || quietMs < boundMs) return false;
+    if (hasBlockingSessionQuestion(this.#sessionState)) return false;
+    this.#quietLogged = true;
+    const { status, queuedMessages } = this.#sessionState;
+    console.warn(
+      `Session ${this.sessionId} (native ${this.connection.nativeId}): ${status} with no provider events for ${formatMinutes(quietMs)}, ${queuedMessages.length} queued.`,
+    );
+    return true;
+  }
+
   updateArtifacts(artifacts: SessionArtifact[]): void {
     if (this.#finished) return;
     this.#emit({ type: "artifacts_changed", artifacts });
@@ -294,6 +314,7 @@ export class SessionExecution {
   // ── Turn execution ───────────────────────────────────────────────────
 
   async #startTurn(message: SessionMessage): Promise<void> {
+    this.#markProviderActivity();
     this.#emit({ type: "status", status: "thinking" });
 
     try {
@@ -320,6 +341,7 @@ export class SessionExecution {
 
   #handleProviderEvent(event: SessionEvent): void {
     if (this.#finished) return;
+    this.#markProviderActivity();
     if (event.type === "session_title_changed") {
       broadcast({
         type: "session.upserted",
@@ -396,6 +418,17 @@ export class SessionExecution {
 
   // ── Internal helpers ─────────────────────────────────────────────────
 
+  #markProviderActivity(): void {
+    const now = Date.now();
+    if (this.#quietLogged) {
+      this.#quietLogged = false;
+      console.warn(
+        `Session ${this.sessionId}: provider events resumed after ${formatMinutes(now - this.#lastProviderEventAt)}.`,
+      );
+    }
+    this.#lastProviderEventAt = now;
+  }
+
   /** A queued message is mid-submission, so the next one must wait. */
   get #isSubmitting(): boolean {
     return this.#sessionState.queuedMessages.some(({ status }) => status === "submitting");
@@ -443,6 +476,10 @@ export class SessionExecutionFinishedError extends Error {
   constructor() {
     super("Session execution finished before the message could be delivered.");
   }
+}
+
+function formatMinutes(ms: number): string {
+  return `${Math.round(ms / 60_000)} min`;
 }
 
 function coalesceKeyForMessage(message: SessionMessage): string | undefined {
