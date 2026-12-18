@@ -9,7 +9,8 @@ import {
   channelTasksComplete,
   reconcileChannelTaskTiming,
   channelSystemMessageContentSchema,
-  channelRepliesSchema,
+  storedChannelRepliesSchema,
+  CHANNEL_ACTION_DEFAULT_REPLY,
   CHANNEL_LEAD_PROFILE,
   CHANNEL_STATUS_TEXT_LIMIT,
   resolveChannelAgentId,
@@ -524,13 +525,13 @@ export class ChannelDatabase {
   }
 
   /** Appends a user or Agent message. The lead can flag its own message as a request for the user,
-   *  and an action makes it one. An ID the Channel already has returns that stored message without
-   *  recording an event. */
+   *  and an action makes it one; an action without suggested replies offers Done, which answers it.
+   *  An ID the Channel already has returns that stored message without recording an event. */
   async appendMessage({
     channelId,
     attachments,
     request: flagged,
-    replies,
+    replies: suggested,
     answersRequestSequence,
     replyToSequence,
     ...message
@@ -543,6 +544,8 @@ export class ChannelDatabase {
     attachments?: StoredAttachment[];
   }): Promise<ChannelChange & { message: ChannelMessage; acknowledgedRequest: boolean }> {
     const request = flagged || message.action !== undefined;
+    const replies =
+      suggested ?? (message.action !== undefined ? [CHANNEL_ACTION_DEFAULT_REPLY] : undefined);
     // A lead's Agent ID is its Channel's ID.
     if (request && !(message.sender.type === "agent" && message.sender.agentId === channelId)) {
       throw new Error("Only the channel lead can request input.");
@@ -1492,7 +1495,9 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
         .parse(JSON.parse(row.attachments))
         .map((attachment) => channelAttachment(row.channel_id, row.id, attachment))
     : undefined;
-  const replies = row.replies ? channelRepliesSchema.parse(JSON.parse(row.replies)) : undefined;
+  const replies = row.replies
+    ? storedChannelRepliesSchema.parse(JSON.parse(row.replies))
+    : undefined;
   return {
     ...common,
     sender: authoredSender(row.sender_agent_id),

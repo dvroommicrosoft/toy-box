@@ -48,7 +48,13 @@ export const conciseChannelMessageSchema = channelMessageTextSchema
     3_000,
     "Channel messages must be at most 3,000 characters. Put durable long-form work in a shared artifact and send a concise summary. Do not split a document across messages.",
   );
-export const channelRepliesSchema = z.array(z.string().trim().min(1).max(80)).min(2).max(4);
+const channelReplySchema = z.string().trim().min(1).max(80);
+/** The suggested replies an agent offers on a request. */
+export const channelRepliesSchema = z.array(channelReplySchema).min(2).max(4);
+/** The one-click reply an action gets when its agent suggests none: the user did it. */
+export const CHANNEL_ACTION_DEFAULT_REPLY = "Done";
+/** A request's stored replies: an agent's suggestions, or the lone default on an action. */
+export const storedChannelRepliesSchema = z.array(channelReplySchema).min(1).max(4);
 /** Room for everything the user must do, a multi-line command included, so the action never points elsewhere. */
 export const CHANNEL_ACTION_MAX_LENGTH = 1_000;
 export const channelActionSchema = z.string().trim().min(1).max(CHANNEL_ACTION_MAX_LENGTH);

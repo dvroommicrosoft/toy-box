@@ -167,13 +167,35 @@ describe("channel attention", () => {
       action: "Approve the release?",
       replies: ["Yes", "Not yet"],
     });
-    expect(message).toMatchObject({ request: true, action: "Approve the release?" });
+    expect(message).toMatchObject({
+      request: true,
+      action: "Approve the release?",
+      replies: ["Yes", "Not yet"],
+    });
     expect(await channels.listMessagesAfter(channel.id)).toEqual([message]);
     expect((await channels.getSnapshot(channel.id, 100))?.requests).toMatchObject([
       { sequence: message.sequence, action: "Approve the release?" },
     ]);
     expect((await channels.listChannels()).channels[0]?.requestSequence).toBe(message.sequence);
     expect((await answer("Yes.", message.sequence)).channel?.requestSequence).toBeNull();
+  });
+
+  test("an action without replies offers Done, which answers it", async () => {
+    const { channels, channel, ask, answer, openSequences } = await setup();
+    const { message } = await channels.appendMessage({
+      id: crypto.randomUUID(),
+      channelId: channel.id,
+      sender: agent(channel.id),
+      content: "The deploy needs your credentials.",
+      action: "Sign in with `az login`.",
+    });
+    expect(message).toMatchObject({ request: true, replies: ["Done"] });
+    expect(await channels.listMessagesAfter(channel.id)).toEqual([message]);
+
+    const { message: done } = await answer("Done", message.sequence);
+    expect(done).toMatchObject({ answersRequestSequence: message.sequence });
+    expect(await openSequences()).toEqual([]);
+    expect((await ask("Choose a name.")).replies).toBeUndefined();
   });
 
   test("the user resolves any open request without replying, once", async () => {

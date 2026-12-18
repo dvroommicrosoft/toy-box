@@ -227,12 +227,12 @@ const sendLeadMessageParameters = sendChannelMessageParameters
     action: channelActionSchema
       .optional()
       .describe(
-        'Only for something the user must do themselves outside the reply, such as a command to run, a sign-in, a permission grant, or a value only they can supply, never a decision, approval, or choice. Self-contained: the exact command in a fenced code block, or the step and the value it needs. Never point elsewhere, such as "see above" or "read the message". Markdown, at most 1,000 characters. Shown apart from the message so it stays visible when a long message is collapsed, and its plain text becomes the notification. Keep context and reasoning in the message. Setting it flags the message as a request.',
+        'Only for something the user must do themselves outside the reply, such as a command to run, a sign-in, a permission grant, or a value only they can supply, never a decision, approval, or choice. Self-contained: the exact command in a fenced code block, or the step and the value it needs. Never point elsewhere, such as "see above" or "read the message". Markdown, at most 1,000 characters. Shown apart from the message so it stays visible when a long message is collapsed, and its plain text becomes the notification. Keep context and reasoning in the message. Setting it flags the message as a request. Without replies, the user gets a one-click Done that answers it, so never ask them to reply Done.',
       ),
     replies: channelRepliesSchema
       .optional()
       .describe(
-        "Two to four short answers the user can post with one click, such as Yes and Not yet, with your recommendation first. Every decision, approval, or choice needs them. Requires request or action.",
+        "Two to four short answers the user can post with one click, such as Yes and Not yet, with your recommendation first. Every decision, approval, or choice needs them. Requires request or action; an action without them gets Done.",
       ),
   })
   .refine(({ request, action, replies }) => !replies || request || action, {
