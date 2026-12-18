@@ -1,4 +1,8 @@
-import type { CopilotSession, SessionEvent as SdkEvent } from "@microsoft/copilot-sdk";
+import type {
+  CopilotSession,
+  MessageOptions,
+  SessionEvent as SdkEvent,
+} from "@microsoft/copilot-sdk";
 import type { ModelConfiguration } from "@providers/model";
 import {
   SessionConnectionUnavailableError,
@@ -24,6 +28,14 @@ export function holdNativeEvents() {
   };
 }
 
+/**
+ * The Copilot CLI can strand input that arrives while a turn ends through a terminal tool, such as
+ * finish_agent_turn, as a background shell runs: it logs the turn's end but never its idle, and
+ * holds that send and every later one until the shell exits, which can take hours. A turn end
+ * followed by this long a silence with sends it never recorded is that stall.
+ */
+export const STRANDED_SEND_CHECK_MS = 5_000;
+
 /** Native SDK event and RPC details never cross the Sessions contract. A session whose client is
  *  lost ends its turn with that error, and its later calls ask Sessions to resume it afresh. */
 export function connectCopilotSession(
@@ -38,9 +50,51 @@ export function connectCopilotSession(
   let sending: Promise<unknown> | undefined;
   /** Settles once the CLI takes up the send that starts a turn. */
   let starting: (ReturnType<typeof Promise.withResolvers<void>> & { clientId: string }) | undefined;
+  /** Sends the CLI hasn't recorded as user messages yet, in send order. */
+  const unrecorded = new Map<string, MessageOptions>();
+  let strandCheck: ReturnType<typeof setTimeout> | undefined;
+  /** Counts turn ends and the events that settle them, so a check knows a turn has moved on. */
+  let turnMoves = 0;
+  let releasingStrandedSends = false;
+  // A Stop releases the stalled CLI but drops what it held, so the sends it never recorded go
+  // again, each with its own client ID, and the Stop's own abort ends no turn.
+  const releaseStrandedSends = async (move: number) => {
+    if (unrecorded.size === 0 || (await native.rpc.metadata.isProcessing()).processing) return;
+    if (move !== turnMoves || unrecorded.size === 0) return;
+    const stranded = [...unrecorded.values()];
+    console.warn(
+      `Copilot session ${native.sessionId}: the CLI ended a turn but held ${stranded.length} send(s) for ${STRANDED_SEND_CHECK_MS / 1000} s; stopping it to send them again.`,
+    );
+    releasingStrandedSends = true;
+    try {
+      await native.abort();
+    } finally {
+      releasingStrandedSends = false;
+    }
+    for (const { mode: _mode, ...input } of stranded) await native.send(input);
+  };
+  const watchTurnEnd = (event: SdkEvent) => {
+    if (event.agentId) return;
+    if (event.type === "assistant.turn_end") {
+      const move = ++turnMoves;
+      clearTimeout(strandCheck);
+      strandCheck = setTimeout(() => {
+        releaseStrandedSends(move).catch((error: unknown) =>
+          console.error(`Copilot session ${native.sessionId}: stranded sends not released:`, error),
+        );
+      }, STRANDED_SEND_CHECK_MS);
+    } else if (SETTLES_TURN_END.has(event.type)) {
+      turnMoves++;
+      clearTimeout(strandCheck);
+    }
+  };
   // Registered before onEvent's forward, so the idle that ends a turn settles before the runtime
   // drains the next send in response, which would otherwise lose its wait to that same idle.
   native.on((event) => {
+    if (event.type === "user.message" && event.data.clientTurnId) {
+      unrecorded.delete(event.data.clientTurnId);
+    }
+    watchTurnEnd(event);
     if (starting && takesUp(event, starting.clientId)) {
       starting.resolve();
       starting = undefined;
@@ -57,8 +111,9 @@ export function connectCopilotSession(
       const project = createCopilotProjector();
       const forward = (event: SdkEvent) => {
         if (event.type === "session.idle") listener({ type: "end", reason: "idle" });
-        else if (event.type === "abort") listener({ type: "end", reason: "error" });
-        else for (const projected of project(event)) listener(projected);
+        else if (event.type === "abort") {
+          if (!releasingStrandedSends) listener({ type: "end", reason: "error" });
+        } else for (const projected of project(event)) listener(projected);
       };
       for (const event of early.release()) forward(event);
       let subscribed = true;
@@ -75,7 +130,7 @@ export function connectCopilotSession(
       const turn = message.immediate
         ? undefined
         : (starting = { clientId: message.clientId, ...Promise.withResolvers<void>() });
-      sending = native.send({
+      const input: MessageOptions = {
         ...(message.role === "system"
           ? {
               prompt: message.prompt,
@@ -88,9 +143,12 @@ export function connectCopilotSession(
             }),
         ...(message.immediate ? { mode: "immediate" } : {}),
         clientTurnId: message.clientId,
-      });
+      };
+      unrecorded.set(message.clientId, input);
+      sending = native.send(input);
       // A rejected send starts no turn.
       await sending.catch((error: unknown) => {
+        unrecorded.delete(message.clientId);
         turn?.resolve();
         throw unavailable(error);
       });
@@ -124,6 +182,7 @@ export function connectCopilotSession(
       });
     },
     disconnect() {
+      clearTimeout(strandCheck);
       starting?.resolve();
       return native.disconnect();
     },
@@ -136,6 +195,16 @@ export async function renameCopilotSession(native: CopilotSession, name: string,
   await native.rpc.name.set({ name });
   return true;
 }
+
+/** Root events that show the CLI moved on from a turn's end. */
+const SETTLES_TURN_END = new Set<SdkEvent["type"]>([
+  "assistant.turn_start",
+  "assistant.idle",
+  "session.idle",
+  "session.error",
+  "user.message",
+  "abort",
+]);
 
 /** The CLI takes up a send when it records it. A turn that ends retires one it never took up. */
 function takesUp(event: SdkEvent, clientId: string): boolean {

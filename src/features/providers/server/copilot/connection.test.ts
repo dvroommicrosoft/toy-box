@@ -1,7 +1,7 @@
-import { expect, mock, test } from "bun:test";
+import { expect, jest, mock, onTestFinished, test } from "bun:test";
 import type { CopilotSession, SessionEvent as SdkEvent } from "@microsoft/copilot-sdk";
 import type { SessionEvent } from "@sessions/model";
-import { connectCopilotSession, holdNativeEvents } from "./connection";
+import { connectCopilotSession, holdNativeEvents, STRANDED_SEND_CHECK_MS } from "./connection";
 import { encodeSystemMessage } from "@sessions/model/systemMessages";
 
 test("native inputs carry their payloads and client IDs", async () => {
@@ -103,6 +103,111 @@ test("native lifecycle events end live turns", () => {
     { type: "end", reason: "error", error: "Native model history is incompatible." },
     { type: "end", reason: "error" },
   ]);
+});
+
+/** A native session whose CLI ends a turn after a terminal tool while a background shell runs. */
+function stallingNative() {
+  const handlers: ((event: SdkEvent) => void)[] = [];
+  const emit = (event: SdkEvent) => handlers.forEach((handler) => handler(event));
+  const calls: unknown[] = [];
+  const native = {
+    sessionId: "native",
+    on(handler: (event: SdkEvent) => void) {
+      handlers.push(handler);
+      return () => {};
+    },
+    send: async (input: object) => void calls.push(["send", input]),
+    abort: async () => {
+      calls.push("abort");
+      emit({ type: "abort", data: { reason: "user initiated" } } as unknown as SdkEvent);
+      emit({ type: "assistant.idle", data: {}, ephemeral: true } as unknown as SdkEvent);
+    },
+    rpc: { metadata: { isProcessing: async () => ({ processing: false }) } },
+  } as unknown as CopilotSession;
+  const connection = connectCopilotSession(native, holdNativeEvents());
+  const events: SessionEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  return { emit: (event: object) => emit(event as SdkEvent), calls, connection, events };
+}
+
+async function elapse(ms: number) {
+  jest.advanceTimersByTime(ms);
+  for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+}
+
+test("wakes the CLI holds after a terminal tool's turn end are sent again once", async () => {
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
+  const { emit, calls, connection, events } = stallingNative();
+  const channelWake = { label: "Message from Ada" };
+  const pushWake = { label: "Push to main" };
+  emit({ type: "assistant.turn_start", data: { turnId: "2" } });
+  await connection.send({
+    role: "system",
+    clientId: "channel-wake",
+    content: channelWake,
+    prompt: "Call `read_channel`.",
+    immediate: true,
+  });
+  await connection.send({
+    role: "system",
+    clientId: "push-wake",
+    content: pushWake,
+    prompt: "Look at the push.",
+    immediate: true,
+  });
+  emit({ type: "assistant.turn_end", data: { turnId: "2" } });
+  await elapse(STRANDED_SEND_CHECK_MS - 1);
+  expect(calls).toHaveLength(2);
+
+  await elapse(1);
+  expect(calls.slice(2)).toEqual([
+    "abort",
+    [
+      "send",
+      {
+        prompt: "Call `read_channel`.",
+        displayPrompt: encodeSystemMessage(channelWake),
+        source: "system",
+        clientTurnId: "channel-wake",
+      },
+    ],
+    [
+      "send",
+      {
+        prompt: "Look at the push.",
+        displayPrompt: encodeSystemMessage(pushWake),
+        source: "system",
+        clientTurnId: "push-wake",
+      },
+    ],
+  ]);
+  expect(events).toEqual([
+    { type: "status", status: "thinking" },
+    { type: "status", status: "background" },
+  ]);
+
+  emit({ type: "user.message", data: { content: "", clientTurnId: "channel-wake" } });
+  emit({ type: "assistant.turn_start", data: { turnId: "3" } });
+  emit({ type: "assistant.turn_end", data: { turnId: "3" } });
+  emit({ type: "user.message", data: { content: "", clientTurnId: "push-wake" } });
+  emit({ type: "assistant.turn_end", data: { turnId: "4" } });
+  await elapse(STRANDED_SEND_CHECK_MS);
+  expect(calls).toHaveLength(5);
+});
+
+test("a turn end the CLI follows up leaves its sends alone", async () => {
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
+  const { emit, calls, connection } = stallingNative();
+  await connection.send({ role: "user", clientId: "steer", content: "Also", immediate: true });
+  emit({ type: "assistant.turn_end", data: { turnId: "1" } });
+  emit({ type: "assistant.idle", data: {}, ephemeral: true });
+  await elapse(STRANDED_SEND_CHECK_MS);
+  emit({ type: "assistant.turn_end", data: { turnId: "2" } });
+  emit({ type: "user.message", data: { content: "Also", clientTurnId: "steer" } });
+  await elapse(STRANDED_SEND_CHECK_MS);
+  expect(calls).toHaveLength(1);
 });
 
 test("a model switch clears the session's effort when the configuration names none", async () => {

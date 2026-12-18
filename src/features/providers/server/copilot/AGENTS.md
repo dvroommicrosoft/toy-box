@@ -9,6 +9,17 @@ exits or its connection closes, backing off when CLIs keep dying. A connection l
 was lost: it ends the running turn with an error and reports later calls unavailable, so Sessions
 resumes the session on the fresh CLI.
 
+The CLI can strand input. When a turn ends through a terminal tool, such as Channels'
+`finish_agent_turn`, while a background shell from an earlier turn still runs, any send that arrives
+during that turn, immediate or queued, is held: the CLI logs the turn's end, never goes idle, and
+holds that send and every later one until the shell exits, which can take hours. The connection
+tracks each send until the CLI records its `clientTurnId`. A root turn end followed by
+`STRANDED_SEND_CHECK_MS` (5 s) with no further turn event, with the CLI not processing and sends
+still unrecorded, is that stall: the connection logs a warning, aborts the native session, which
+drops what it held but leaves background shells running, keeps that abort from ending the turn, and
+sends the held inputs again in order, as queued sends with their original client IDs, so each is
+delivered once.
+
 Native SQL todos, event aliases, permissions, and non-authoritative background tool completions
 stay inside this implementation, so nothing Copilot-specific crosses the Sessions contract.
 

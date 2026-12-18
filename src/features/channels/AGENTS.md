@@ -357,10 +357,11 @@ status, and startup clears working statuses left behind by inactive executions. 
 clears active status and its projected activity reaction, or leaves a waiting status, optionally
 with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn,
 though Copilot first waits for a sync shell called in the same batch. Every wake reaches a working
-agent as an immediate message, which its provider takes up at its next step. Copilot's sync shell
-yields to it at once, but a root model call holds it until the call returns, so a slow provider can
-leave an agent working with wakes pending and no events. The Sessions runtime logs such a quiet session's ID
-after ten minutes. When an agent is truly stuck, "Reload agents", or
+agent as an immediate message, which its provider takes up at its next step. When such a turn ends
+while the agent's background shell from an earlier turn still runs, the Copilot CLI holds a wake
+that arrived during it until that shell exits; the [Copilot connection](../providers/server/copilot/AGENTS.md)
+notices the stall within seconds and sends the held wakes again. The Sessions runtime logs a session
+quiet for ten minutes with its ID. When an agent is still stuck, "Reload agents", or
 `POST /api/v1/channels/:channelId/reload` ([Management](#management)), restarts every agent's
 session and keeps everything the Channel holds.
 A run whose `session.unread` carries an error, a provider refusal or usage limit included, appends
