@@ -5,10 +5,11 @@
 // way Ctrl-C would, by signaling its whole process group. A server too old to drain gets a fixed grace.
 // It first checks the new server's requirements, and the new server runs on the same Bun that
 // checked them. It serves the current release when there is one (see releases.ts), handing off to
-// that release's own restart script.
+// that release's own restart script. The new server logs to /tmp/toy-box-<port>.log, and the previous
+// server's log moves to /tmp/toy-box-<port>.log.1.
 
 import { spawn } from "node:child_process";
-import { openSync } from "node:fs";
+import { existsSync, openSync, renameSync } from "node:fs";
 import { $ } from "bun";
 import { REPOSITORY, servedRoot } from "./releases.ts";
 import { unmetRequirements } from "./requirements.ts";
@@ -43,7 +44,7 @@ if (!process.env.TOY_BOX_RESTART) {
     env,
   }).unref();
   console.log(
-    `Restarting ${PORT} once running turns finish (at most ${DRAIN_SECONDS}s), so end your turn. The new server logs to ${LOG}.`,
+    `Restarting ${PORT} once running turns finish (at most ${DRAIN_SECONDS}s), so end your turn. The new server logs to ${LOG}, and the previous one's log moves to ${LOG}.1.`,
   );
   process.exit(0);
 }
@@ -77,6 +78,8 @@ async function drain(): Promise<boolean> {
   }
 }
 
+// Keep the previous server's log, so the cause of a crash survives the restart that follows it.
+if (existsSync(LOG)) renameSync(LOG, `${LOG}.1`);
 const log = openSync(LOG, "w");
 spawn(process.execPath, ["--bun", "vite", "dev", "--port", String(PORT)], {
   cwd: root,
