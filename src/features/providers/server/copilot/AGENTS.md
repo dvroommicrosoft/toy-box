@@ -9,6 +9,12 @@ exits or its connection closes, backing off when CLIs keep dying. A connection l
 was lost: it ends the running turn with an error and reports later calls unavailable, so Sessions
 resumes the session on the fresh CLI.
 
+Update replaces a CLI whose version isn't the installed one (`replaceOutdatedCopilotClient`). Each
+connection counts its running turn on its client, from a send that starts a turn until the CLI goes
+idle or aborts, and an outdated client is stopped once that count is zero, so no turn is
+interrupted. The replacement isn't a crash: the next CLI starts without backoff, and a loss ends a
+connection's turn only while one runs. Idle sessions resume on the new CLI like after a crash.
+
 The CLI can strand input. When a turn ends through a terminal tool, such as Channels'
 `finish_agent_turn`, while a background shell from an earlier turn still runs, any send that arrives
 during that turn, immediate or queued, is held: the CLI logs the turn's end, never goes idle, and

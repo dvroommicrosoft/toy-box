@@ -37,10 +37,17 @@ class FakeClient {
   }
   createSession = async ({ sessionId }: { sessionId: string }) => this.session(sessionId);
   resumeSession = async (sessionId: string) => this.session(sessionId);
+  handlers: ((event: { type: string }) => void)[] = [];
+  emit(event: { type: string }) {
+    for (const handler of this.handlers) handler(event);
+  }
   session(sessionId: string) {
     return {
       sessionId,
-      on: () => () => {},
+      on: (handler: (event: { type: string }) => void) => {
+        this.handlers.push(handler);
+        return () => {};
+      },
       send: async () => {
         if (!this.connected) throw new Error("Connection is disposed.");
         return "message";
@@ -57,7 +64,8 @@ class FakeClient {
 
 mock.module("@microsoft/copilot-sdk", () => ({ ...sdk, CopilotClient: FakeClient }));
 const { copilotProvider } = await import("./provider");
-const { startCopilotClient, stopCopilotClient } = await import("./client");
+const { replaceOutdatedCopilotClient, startCopilotClient, stopCopilotClient } =
+  await import("./client");
 
 const configuration = {
   directory: "/tmp",
@@ -95,6 +103,7 @@ test("a CLI that exits is logged and replaced, and its sessions end their turn a
   const connection = await copilotProvider.create("session", configuration);
   const events: SessionEvent[] = [];
   connection.onEvent((event) => events.push(event));
+  await connection.send(message);
 
   FakeClient.instances[0]!.crash("SIGKILL");
   await tick();
@@ -150,4 +159,48 @@ test("repeated crashes wait longer before each respawn, and a CLI that stayed up
   expect(third).toBeWithin(29_900, 30_001);
   expect(fourth).toBeWithin(29_900, 30_001);
   expect(afterStable).toBeWithin(900, 1_001);
+});
+
+test("an outdated CLI is replaced at once when idle, and idle sessions resume on the installed one", async () => {
+  const idle = await copilotProvider.create("session", configuration);
+
+  expect(await replaceOutdatedCopilotClient("2.0.0")).toBe(true);
+
+  expect(FakeClient.instances[0]!.connected).toBe(false);
+  await expect(idle.send(message)).rejects.toBeInstanceOf(SessionConnectionUnavailableError);
+  await copilotProvider.resume("session", configuration);
+  expect(FakeClient.instances).toHaveLength(2);
+  expect(sleeps).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a CLI on the installed version, or none running, is left alone", async () => {
+  expect(await replaceOutdatedCopilotClient("2.0.0")).toBe(false);
+  expect(FakeClient.instances).toHaveLength(0);
+
+  await copilotProvider.create("session", configuration);
+  expect(await replaceOutdatedCopilotClient("1.0.0")).toBe(false);
+  expect(FakeClient.instances[0]!.connected).toBe(true);
+  expect(FakeClient.instances).toHaveLength(1);
+});
+
+test("an outdated CLI waits for its running turns before it is replaced", async () => {
+  const running = await copilotProvider.create("running", configuration);
+  const events: SessionEvent[] = [];
+  running.onEvent((event) => events.push(event));
+  await running.send(message);
+  const outdated = FakeClient.instances[0]!;
+
+  const replaced = replaceOutdatedCopilotClient("2.0.0");
+  await tick();
+  expect(Bun.peek.status(replaced)).toBe("pending");
+  expect(outdated.connected).toBe(true);
+  expect(FakeClient.instances).toHaveLength(1);
+
+  outdated.emit({ type: "session.idle" });
+  expect(await replaced).toBe(true);
+  expect(outdated.connected).toBe(false);
+  expect(events).toEqual([{ type: "end", reason: "idle" }]);
+  await startCopilotClient();
+  expect(FakeClient.instances).toHaveLength(2);
 });

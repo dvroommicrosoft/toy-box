@@ -1,6 +1,7 @@
 // One Copilot SDK process, shared by every native session and catalog request. When the CLI exits
 // or its connection closes, the client is retired: the next caller spawns a fresh CLI, after a
-// backoff when the last one died young, and sessions on the dead client learn they were lost.
+// backoff when the last one died young, and sessions on the dead client learn they were lost. A
+// client whose CLI version is no longer the installed one is retired once no turn runs on it.
 
 import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 import type { ChildProcess } from "node:child_process";
@@ -10,11 +11,14 @@ import { join } from "node:path";
 import { userEnvironment } from "@/shared/server/userEnvironment";
 import { getProcessValue, sharedMap } from "@/shared/server/processState";
 
-/** A client's life: when it started, and why it ended once it is retired. */
+/** A client's life: when it started, the turns running on it, and why it ended once retired. */
 type Lifetime = {
   startedAt: number;
   lost: ReturnType<typeof Promise.withResolvers<Error>>;
   retired?: true;
+  turns: number;
+  /** Set once another CLI version is installed; the client retires when its last turn ends. */
+  outdated?: true;
 };
 
 /** What a session needs to know about the client it runs on. */
@@ -23,6 +27,8 @@ export type CopilotClientLifetime = {
   lost: Promise<Error>;
   /** Whether `error` means the client is gone; if so, retire it so the next caller gets a fresh one. */
   disconnected(error: unknown): boolean;
+  /** Counts a running turn until the returned callback ends it, so an outdated CLI outlives it. */
+  beginTurn(): VoidFunction;
 };
 
 // A client that lived less than this is a crash in a streak, and each one waits longer to respawn.
@@ -65,7 +71,11 @@ export function startCopilotClient(): Promise<CopilotClient> {
   } catch (error) {
     return Promise.reject(error);
   }
-  const lifetime: Lifetime = { startedAt: Date.now(), lost: Promise.withResolvers<Error>() };
+  const lifetime: Lifetime = {
+    startedAt: Date.now(),
+    lost: Promise.withResolvers<Error>(),
+    turns: 0,
+  };
   const started = (async () => {
     const delay = respawnDelay();
     if (delay > 0) {
@@ -108,7 +118,41 @@ export function copilotClientLifetime(client: CopilotClient): CopilotClientLifet
       disconnect(client, lifetime, error.message);
       return true;
     },
+    beginTurn() {
+      lifetime.turns++;
+      let running = true;
+      return () => {
+        if (!running) return;
+        running = false;
+        if (--lifetime.turns === 0 && lifetime.outdated) replace(client, lifetime);
+      };
+    },
   };
+}
+
+/**
+ * Retire the shared client when its CLI version differs from `installedVersion`, so the next caller
+ * spawns the installed CLI. Running turns finish first: the client retires when the last one ends,
+ * and idle sessions resume on the new CLI at their next send. Resolves whether a client was
+ * replaced, once it is; a client that isn't running or already matches is left alone.
+ */
+export async function replaceOutdatedCopilotClient(installedVersion: string): Promise<boolean> {
+  const current = copilotClients.get("shared");
+  const client = await current?.started.catch(() => undefined);
+  if (!current || !client || current.lifetime.retired) return false;
+  const { lifetime } = current;
+  if (!lifetime.outdated) {
+    const { version } = await client.getStatus();
+    if (version === installedVersion || lifetime.retired) return false;
+    lifetime.outdated = true;
+    console.info(
+      `Replacing the Copilot CLI ${version} with ${installedVersion}` +
+        (lifetime.turns > 0 ? ` once its ${lifetime.turns} running turn(s) end.` : "."),
+    );
+    if (lifetime.turns === 0) replace(client, lifetime);
+  }
+  await lifetime.lost.promise;
+  return true;
 }
 
 /** The SDK's typed RPC is available only while its connection is open. */
@@ -127,15 +171,30 @@ function disconnect(client: CopilotClient, lifetime: Lifetime, detail: string) {
 
 /** Drop a dead client so the next caller spawns a fresh CLI, and tell its sessions. */
 function retire(lifetime: Lifetime, reason: Error, client?: CopilotClient) {
-  if (lifetime.retired) return;
-  lifetime.retired = true;
-  if (copilotClients.get("shared")?.lifetime === lifetime) copilotClients.delete("shared");
+  if (!release(lifetime, reason)) return;
   const now = Date.now();
   crashes.streak = now - lifetime.startedAt < STABLE_MS ? crashes.streak + 1 : 1;
   crashes.at = now;
-  lifetime.lost.resolve(reason);
   // Kills a CLI whose connection closed while it kept running, and releases the SDK's state.
   void client?.forceStop().catch(() => {});
+}
+
+/** Stop an outdated client with no running turn; it didn't crash, so the next one starts at once. */
+function replace(client: CopilotClient, lifetime: Lifetime) {
+  if (!release(lifetime, new Error("The Copilot CLI was replaced by the installed version.")))
+    return;
+  void client.stop().then((errors) => {
+    if (errors.length > 0) console.error("The outdated Copilot CLI did not stop cleanly.", errors);
+  });
+}
+
+/** Free the shared slot for a fresh client and tell this one's sessions; false if already done. */
+function release(lifetime: Lifetime, reason: Error): boolean {
+  if (lifetime.retired) return false;
+  lifetime.retired = true;
+  if (copilotClients.get("shared")?.lifetime === lifetime) copilotClients.delete("shared");
+  lifetime.lost.resolve(reason);
+  return true;
 }
 
 /** Repeated crashes back off, so a CLI that won't stay up doesn't spin. */

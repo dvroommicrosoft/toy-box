@@ -56,6 +56,12 @@ export function connectCopilotSession(
   /** Counts turn ends and the events that settle them, so a check knows a turn has moved on. */
   let turnMoves = 0;
   let releasingStrandedSends = false;
+  /** Ends the running turn's count on the client, so an outdated CLI waits only for live turns. */
+  let endTurn: VoidFunction | undefined;
+  const turnEnded = () => {
+    endTurn?.();
+    endTurn = undefined;
+  };
   // A Stop releases the stalled CLI but drops what it held, so the sends it never recorded go
   // again, each with its own client ID, and the Stop's own abort ends no turn.
   const releaseStrandedSends = async (move: number) => {
@@ -95,6 +101,8 @@ export function connectCopilotSession(
       unrecorded.delete(event.data.clientTurnId);
     }
     watchTurnEnd(event);
+    if (event.type === "session.idle" || (event.type === "abort" && !releasingStrandedSends))
+      turnEnded();
     if (starting && takesUp(event, starting.clientId)) {
       starting.resolve();
       starting = undefined;
@@ -117,8 +125,9 @@ export function connectCopilotSession(
       };
       for (const event of early.release()) forward(event);
       let subscribed = true;
+      // Only a running turn ends with the loss: an outdated client retires once none runs.
       void client?.lost.then((error) => {
-        if (subscribed) listener({ type: "end", reason: "error", error: error.message });
+        if (subscribed && endTurn) listener({ type: "end", reason: "error", error: error.message });
       });
       const unsubscribe = native.on(forward);
       return () => {
@@ -145,11 +154,13 @@ export function connectCopilotSession(
         clientTurnId: message.clientId,
       };
       unrecorded.set(message.clientId, input);
+      if (turn) endTurn ??= client?.beginTurn();
       sending = native.send(input);
       // A rejected send starts no turn.
       await sending.catch((error: unknown) => {
         unrecorded.delete(message.clientId);
         turn?.resolve();
+        if (turn) turnEnded();
         throw unavailable(error);
       });
     },
@@ -184,6 +195,7 @@ export function connectCopilotSession(
     disconnect() {
       clearTimeout(strandCheck);
       starting?.resolve();
+      turnEnded();
       return native.disconnect();
     },
     rename: (name, automatic) => renameCopilotSession(native, name, automatic),

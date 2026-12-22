@@ -112,5 +112,8 @@ export interface SessionProvider {
   rewind(nativeId: string, timestamp: string): Promise<void>;
   /** Resolves when the history is already gone. */
   delete(nativeId: string): Promise<void>;
+  /** Replace a running native process whose CLI version isn't `version` once no turn runs on it.
+   *  Resolves whether one was replaced, once it is. Providers without a shared process omit it. */
+  adoptInstalledVersion?(version: string): Promise<boolean>;
   stop(): Promise<void>;
 }

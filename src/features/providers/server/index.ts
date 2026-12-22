@@ -22,6 +22,8 @@ export const sessionProviders: readonly SessionProvider[] = [
 ];
 
 type Discovery = { status: Provider["status"]; error?: string; models: Model[] };
+// How long Update waits for running turns before it leaves the native process swap for later.
+const ADOPT_WAIT_MS = 30_000;
 const discoveryByProvider = sharedMap<Promise<Discovery>>("provider-discovery");
 
 export function getSessionProvider(id: string): SessionProvider {
@@ -98,11 +100,31 @@ export async function getProviderSubscription(providerId: string) {
 export async function updateProvider(providerId: string) {
   const provider = getInstalledProvider(providerId);
   const result = await cli.updateProvider(provider.id);
-  // Refresh even when unchanged: the CLI may have been upgraded outside Toy Box. Waiting makes
-  // discovery's broadcast the one hint, so no client refetches mid-rediscovery.
+  const adopting = provider.adoptInstalledVersion?.(result.version).catch((error: unknown) => {
+    console.error(`Unable to restart ${provider.name} on its installed version:`, error);
+    return false;
+  });
+  if (adopting) {
+    const pending = new Promise<"pending">((resolve) =>
+      setTimeout(resolve, ADOPT_WAIT_MS, "pending").unref(),
+    );
+    if ((await Promise.race([adopting, pending])) === "pending") {
+      void adopting
+        .then(async (replaced) => {
+          if (replaced) await rediscover(provider);
+        })
+        .catch(console.error);
+    }
+  }
+  await rediscover(provider);
+  return { ...result, restartRequired: !provider.adoptInstalledVersion };
+}
+
+/** Refresh even when unchanged: the CLI may have been upgraded outside Toy Box. Waiting makes
+ *  discovery's broadcast the one hint, so no client refetches mid-rediscovery. */
+async function rediscover(provider: SessionProvider) {
   discoveryByProvider.delete(provider.id);
   if ((await enabledProviders()).includes(provider)) await discover(provider);
-  return result;
 }
 
 /** Discovery settles once until Update or shutdown, so a failure stays visible instead of retrying. */

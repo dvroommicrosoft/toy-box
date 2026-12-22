@@ -34,8 +34,8 @@ listed below.
   version, with its limits beneath.
   `server/cli.ts` owns installation checks through `Bun.which(providerId)` and the shared `--version`
   and `update` commands. Updates compare versions before and after; unchanged does not prove an
-  installation is current (some installers require manual updates). Restart Toy Box to use updated
-  runtimes.
+  installation is current (some installers require manual updates). Restart Toy Box to use an
+  updated Codex or Claude runtime; Copilot's shared CLI is replaced by Update itself.
 - `server/provider.ts` defines `SessionProvider`, `SessionConnection`, and the configuration
   supplied by Sessions. The contract addresses each history by its native ID, and a connection
   exposes the one it runs; Sessions maps public IDs to native ones.
@@ -61,8 +61,11 @@ listed below.
   Disabled providers are never started to check. Updates evict only that
   provider's discovery and wait for rediscovery, so its broadcast is the one hint that refreshes
   client catalogs and versions.
-  Running native processes retain their version until restarted. Restart the server and reload
-  the page after installing or removing a provider. Enabled providers are selected outside
+  A provider with a shared native process implements `adoptInstalledVersion`: Update hands it the
+  installed version, waits up to 30 s for it to replace an outdated process, then rediscovers, and
+  rediscovers again when a deferred replacement lands. Other running native processes retain their
+  version until restarted. Restart the server and reload the page after installing or removing a
+  provider. Enabled providers are selected outside
   the cache, so toggling one never rediscovers the others. Session catalogs are read independently
   on every request. A provider that cannot discover its catalog contributes no entries and remains
   visible in Settings with its error. Disabling removes discovery and closes its open session
@@ -72,7 +75,8 @@ listed below.
   choices; the HTTP entry point does not introduce another catalog or cache.
 - `routes/v1/providers.index.ts` lists providers with their status for native clients as
   `{ providers }`, `providers/$providerId.update.ts` runs a provider's CLI update and answers what
-  changed, and `providers/$providerId.subscription.ts` reads one provider's subscription.
+  changed, with `restartRequired` when the provider's running process keeps its old version (Copilot
+  replaces its CLI instead, see Lifecycle), and `providers/$providerId.subscription.ts` reads one provider's subscription.
 - [`server/copilot/`](server/copilot/AGENTS.md) implements the contract through the
   GitHub Copilot SDK.
 - [`server/codex/`](server/codex/AGENTS.md) implements it through the Codex app-server.
@@ -113,8 +117,13 @@ within a minute. A turn running on the lost CLI ends with an error, and the sess
 reports its connection unavailable, so Sessions resumes it on the fresh CLI and retries once.
 
 An unchanged version after Update doesn't prove the CLI is current, since some installers need
-manual updates. Running native processes keep their version, so restart Toy Box after installing,
-removing, or updating a CLI.
+manual updates. Update for Copilot compares the running CLI's version with the installed one and,
+when they differ, replaces the shared CLI so its models appear without a restart; a matching
+version restarts nothing. Running turns are never interrupted: the old CLI retires when its last
+running turn ends, and the route waits up to 30 s for that before it answers with the old catalog,
+then rediscovers and broadcasts `providers.changed` once the swap lands. Idle sessions and Channels
+resume on the new CLI at their next send. Codex and Claude processes keep their version, so restart
+Toy Box after installing, removing, or updating those CLIs.
 
 ## Policies
 

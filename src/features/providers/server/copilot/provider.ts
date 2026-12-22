@@ -15,7 +15,12 @@ import {
   type SessionConfiguration,
   type SessionProvider,
 } from "@providers/server/provider";
-import { copilotClientLifetime, startCopilotClient, stopCopilotClient } from "./client";
+import {
+  copilotClientLifetime,
+  replaceOutdatedCopilotClient,
+  startCopilotClient,
+  stopCopilotClient,
+} from "./client";
 import {
   connectCopilotSession,
   holdNativeEvents,
@@ -153,6 +158,7 @@ export const copilotProvider: SessionProvider = {
       if (!error.message.endsWith(`Session file not found for ${nativeId}`)) throw error;
     });
   },
+  adoptInstalledVersion: replaceOutdatedCopilotClient,
   stop: stopCopilotClient,
 };
 

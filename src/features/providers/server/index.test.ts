@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, onTestFinished, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, mock, onTestFinished, spyOn, test } from "bun:test";
 import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
 import { claudeProvider } from "./claude/provider";
@@ -262,7 +262,7 @@ test.each([true, false])(
     const events = mock();
     onTestFinished(subscribeWorkspaceEvents(events));
 
-    expect(await updateProvider("codex")).toEqual(result);
+    expect(await updateProvider("codex")).toEqual({ ...result, restartRequired: true });
     expect(events.mock.calls).toEqual([[{ type: "providers.changed" }]]);
     expect((await listModels()).map(({ id }) => id)).toEqual(["model", "new-model"]);
     expect(copilotModels).toHaveBeenCalledTimes(1);
@@ -278,7 +278,11 @@ test("an update waits only for its own provider's rediscovery", async () => {
   spyOn(codexProvider, "listModels").mockResolvedValue([MODEL]);
   spyOn(cli, "updateProvider").mockResolvedValue({ version: "1.1.0", updated: true });
 
-  expect(await updateProvider("codex")).toEqual({ version: "1.1.0", updated: true });
+  expect(await updateProvider("codex")).toEqual({
+    version: "1.1.0",
+    updated: true,
+    restartRequired: true,
+  });
   expect((await getProviderCatalog()).models).toEqual([
     { ...MODEL, providerName: codexProvider.name },
   ]);
@@ -297,4 +301,35 @@ test("failed updates retain the cached catalog without notifying clients", async
   expect(await listModels()).toEqual(catalog);
   expect(read).toHaveBeenCalledTimes(1);
   expect(events).not.toHaveBeenCalled();
+});
+
+test("a Copilot update rediscovers on the installed CLI, and again when a running turn defers the swap", async () => {
+  jest.useFakeTimers();
+  onTestFinished(() => jest.useRealTimers());
+  spyOn(cli, "isInstalled").mockImplementation((id) => id === "copilot");
+  const models = spyOn(copilotProvider, "listModels").mockResolvedValue([
+    { ...MODEL, provider: "copilot" },
+  ]);
+  await listModels();
+  spyOn(cli, "updateProvider").mockResolvedValue({ version: "2.0.0", updated: true });
+  const adopt = spyOn(copilotProvider, "adoptInstalledVersion").mockResolvedValueOnce(true);
+
+  expect(await updateProvider("copilot")).toMatchObject({ restartRequired: false });
+  expect(adopt).toHaveBeenLastCalledWith("2.0.0");
+  expect(models).toHaveBeenCalledTimes(2);
+
+  const swap = Promise.withResolvers<boolean>();
+  const waiting = Promise.withResolvers<void>();
+  adopt.mockImplementation(() => (waiting.resolve(), swap.promise));
+  const updating = updateProvider("copilot");
+  await waiting.promise;
+  jest.advanceTimersByTime(30_000);
+  await updating;
+  expect(models).toHaveBeenCalledTimes(3);
+
+  const changed = Promise.withResolvers<void>();
+  onTestFinished(subscribeWorkspaceEvents(() => changed.resolve()));
+  swap.resolve(true);
+  await changed.promise;
+  expect(models).toHaveBeenCalledTimes(4);
 });
