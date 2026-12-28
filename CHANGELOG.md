@@ -3,6 +3,11 @@
 - New channels now preselect the newest Copilot astra model (`gpt-<version>-astra`) for their lead, or your default model when Copilot offers no astra model. Editing a channel keeps the model it has.
 - Updating Copilot in Settings now switches Toy Box to the new Copilot version right away, so its new models appear without a restart. Running turns finish first, and your sessions and channels carry on with the new version.
 - Updating Codex in Settings now does the same: Toy Box switches to the new Codex version once no Codex turn runs, so its new models appear without a restart.
+- When a channel lead asks you to do something yourself, such as running a command or signing in, the request now has a one-click **Done** reply that answers it, unless the lead suggested its own replies.
+- When the Copilot CLI crashes or loses its connection, Toy Box now starts a new one by itself instead of failing every Copilot session with "Client not connected" until you restart the server. A turn that was running ends with an error, and your next message continues the session.
+- Copilot channel agents no longer stay "working" for as long as a background command runs while new messages wait: Toy Box notices within seconds and delivers them.
+- Jumping to a channel message now lands on it even when older history has to load first, and highlights it once it's in view. Scrolling, or sending a message, cancels the jump.
+- Native clients can turn off agent tools for a channel, such as its routines, by sending `disabledTools` to `POST /api/v1/channels` or `PATCH /api/v1/channels/:channelId`. The change applies from each agent's next turn.
 
 ## 📅 v0.4.17 (12/12/26)
 

@@ -76,6 +76,8 @@ The server will automatically detect and install updates, and then display a blu
 
 A restart waits up to three minutes for running agent turns to finish, and any turn still running then resumes once the server is back. Unsent composer drafts are kept.
 
+To update your coding agent CLIs, open `Settings` and press **Update** under `Model Providers`, or the button beside one of them. Toy Box switches to the new Copilot or Codex version once running turns finish, so its new models appear without a restart. After updating Claude Code, restart Toy Box to use the new version.
+
 ## Inbox Webhook
 
 With that protected HTTPS URL in place, Toy Box's inbox can accept external tasks by means of simply sending a `POST` to the following URL: `https://<toy-box-host>/api/v1/inbox`.

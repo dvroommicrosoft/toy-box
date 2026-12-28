@@ -680,10 +680,10 @@ the pane, such as in the sidebar's inbox card. Every agent reference, whether an
   Channel-wide.
   `useTranscriptViewport` owns the virtualizer and where the reader looks: landing on the first
   unread row or the end, following the reader's own post, revealing a message on demand, and paging
-  history. A revealed message flashes once, so the eye lands on it. Paging continues while the
-  first row, or an empty view, is in view, so a sparse view fetches pages instead of asking the
-  server to filter. TanStack Virtual's mutable instance stays
-  inside that hook, which the compiler skips.
+  history. A revealed message is highlighted once the jump lands on it, and the reader's own
+  scrolling, scroll-to-end, or next post cancels the jump. Paging continues while the first row, or an
+  empty view, is in view, so a sparse view fetches pages instead of asking the server to filter.
+  TanStack Virtual's mutable instance stays inside that hook, which the compiler skips.
   The unread divider comes from the read position on arrival and holds while it's read, so arrivals
   during reading are never marked. A flagged question is marked until a user message references it
   or a `request_resolved` closes it. That system line names the request by the truncated first
