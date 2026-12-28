@@ -37,7 +37,8 @@ export class CodexConnection implements SessionConnection {
   #model: ModelConfiguration;
   /** Running turns by thread: the root's and its direct subagents', which call Toy Box tools too. */
   #turns = new Map<string, Pick<Turn, "id"> & { controller: AbortController; terminal?: string }>();
-  /** Settles once a root `turn/start` announces its turn. Codex can't steer or interrupt it before. */
+  /** Settles once a root `turn/start` announces its turn, and is cleared then. Codex can't steer or
+   * interrupt it before. */
   #starting: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   #subagents = new Set<string>();
   #questions = new Map<string, PendingQuestion>();
@@ -55,10 +56,12 @@ export class CodexConnection implements SessionConnection {
     this.#dispose = [
       rpc.onNotification((notification) => this.#notification(notification)),
       rpc.onRequest((request) => this.#request(request)),
+      // Only a running turn ends with the app-server: an idle session resumes at its next send.
       rpc.onClose((error) => {
+        const running = this.#starting !== undefined || this.#turns.has(this.nativeId);
         this.#starting?.resolve();
         this.#cancelRequests();
-        this.#emit({ type: "end", reason: "error", error: error.message });
+        if (running) this.#emit({ type: "end", reason: "error", error: error.message });
       }),
     ];
   }
@@ -93,7 +96,10 @@ export class CodexConnection implements SessionConnection {
         // Some Codex models default to no visible reasoning summaries.
         summary: "auto",
       });
-      void request.catch(() => starting.resolve());
+      void request.catch(() => {
+        starting.resolve();
+        if (this.#starting === starting) this.#starting = undefined;
+      });
       await request;
     }
   }
@@ -147,7 +153,8 @@ export class CodexConnection implements SessionConnection {
     this.#cancelRequests();
     for (const dispose of this.#dispose) dispose();
     this.#listeners.clear();
-    await this.rpc.request("thread/unsubscribe", { threadId: this.nativeId });
+    // A closed app-server took its thread subscriptions with it.
+    if (!this.rpc.closed) await this.rpc.request("thread/unsubscribe", { threadId: this.nativeId });
   }
 
   #emit(event: SessionEvent): void {
@@ -177,6 +184,7 @@ export class CodexConnection implements SessionConnection {
         this.#turns.set(threadId, { id: params.turn.id, controller: new AbortController() });
         if (root) {
           this.#starting?.resolve();
+          this.#starting = undefined;
           this.#emit({ type: "model_changed", model: this.#model });
         }
         break;

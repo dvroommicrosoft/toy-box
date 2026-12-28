@@ -262,7 +262,7 @@ test.each([true, false])(
     const events = mock();
     onTestFinished(subscribeWorkspaceEvents(events));
 
-    expect(await updateProvider("codex")).toEqual({ ...result, restartRequired: true });
+    expect(await updateProvider("codex")).toEqual({ ...result, restartRequired: false });
     expect(events.mock.calls).toEqual([[{ type: "providers.changed" }]]);
     expect((await listModels()).map(({ id }) => id)).toEqual(["model", "new-model"]);
     expect(copilotModels).toHaveBeenCalledTimes(1);
@@ -281,7 +281,7 @@ test("an update waits only for its own provider's rediscovery", async () => {
   expect(await updateProvider("codex")).toEqual({
     version: "1.1.0",
     updated: true,
-    restartRequired: true,
+    restartRequired: false,
   });
   expect((await getProviderCatalog()).models).toEqual([
     { ...MODEL, providerName: codexProvider.name },

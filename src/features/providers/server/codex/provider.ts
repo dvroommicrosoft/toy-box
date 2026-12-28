@@ -9,7 +9,12 @@ import {
 } from "@providers/server/provider";
 import type { ProviderSubscription } from "@providers/model";
 import type { SessionSkill } from "@sessions/model";
-import { readPages, startCodexClient, stopCodexClient } from "./protocol/transport";
+import {
+  readPages,
+  replaceOutdatedCodexClient,
+  startCodexClient,
+  stopCodexClient,
+} from "./protocol/transport";
 import { CodexConnection } from "./connection";
 import { readThreadHistory } from "./history";
 import { hydrateThreadInputs } from "./messages";
@@ -194,6 +199,7 @@ export const codexProvider: SessionProvider = {
       if (!(error instanceof SessionNotFoundError)) throw error;
     });
   },
+  adoptInstalledVersion: replaceOutdatedCodexClient,
   stop: stopCodexClient,
 };
 

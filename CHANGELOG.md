@@ -2,6 +2,7 @@
 
 - New channels now preselect the newest Copilot astra model (`gpt-<version>-astra`) for their lead, or your default model when Copilot offers no astra model. Editing a channel keeps the model it has.
 - Updating Copilot in Settings now switches Toy Box to the new Copilot version right away, so its new models appear without a restart. Running turns finish first, and your sessions and channels carry on with the new version.
+- Updating Codex in Settings now does the same: Toy Box switches to the new Codex version once no Codex turn runs, so its new models appear without a restart.
 
 ## 📅 v0.4.17 (12/12/26)
 

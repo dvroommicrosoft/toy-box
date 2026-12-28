@@ -10,7 +10,11 @@ thread IDs, which Sessions binds to the public IDs it reserved before creation.
 - `protocol/transport.ts` owns JSONL JSON-RPC framing, correlated responses, independent native
   requests/notifications, process failure, and shutdown. It must continue reading while
   a host tool or user question waits for a response. Closing resolves once the app-server has
-  exited, so shutdown leaves no zombie.
+  exited, so shutdown leaves no zombie. It records the app-server's version from the initialize
+  user agent and the threads with a turn running or starting, the root's and subagents' alike, so
+  Update (`replaceOutdatedCodexClient`) closes an app-server on another version only once none runs.
+  A closed app-server ends only a connection's running turn; an idle session's next send reports
+  its connection unavailable, so Sessions resumes it on the new app-server.
 - `history.ts` reads full native history without resuming or acquiring a writer. The provider
   projects it for snapshots; the connection also uses it to resolve rewind boundaries.
 - `connection.ts` owns one native thread attachment, model selection, turn identity,

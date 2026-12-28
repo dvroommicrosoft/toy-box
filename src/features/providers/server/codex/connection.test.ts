@@ -8,7 +8,10 @@ import {
   replaySessionHistory,
 } from "@sessions/model/reducer";
 import type { SessionEvent, SessionMessage } from "@sessions/model";
-import type { SessionConfiguration } from "@providers/server/provider";
+import {
+  SessionConnectionUnavailableError,
+  type SessionConfiguration,
+} from "@providers/server/provider";
 import { CodexConnection } from "./connection";
 import { CodexTransport } from "./protocol/transport";
 import * as transport from "./protocol/transport";
@@ -697,8 +700,10 @@ test("a failed terminal interrupt ends the turn with its message", async () => {
   expect(events).toContainEqual({ type: "end", reason: "error", error: "Interrupt refused" });
 });
 
-test("a closed app-server ends the session with the transport's error", async () => {
-  const { connection, rpc, events } = setup();
+test("a closed app-server ends a running turn with the transport's error", async () => {
+  const { connection, rpc, events, notify } = setup();
+  await connection.send({ role: "user", clientId: "first", content: "Start" });
+  notify("turn/started", { turn });
   await rpc.close(new Error("Codex app-server exited with code 1."));
   expect(events.at(-1)).toEqual({
     type: "end",
@@ -706,7 +711,16 @@ test("a closed app-server ends the session with the transport's error", async ()
     error: "Codex app-server exited with code 1.",
   });
   // Its native thread went with the app-server, so there is nothing left to unsubscribe.
-  await expect(connection.disconnect()).rejects.toThrow();
+  await connection.disconnect();
+});
+
+test("an idle session sees no error when its app-server closes and resumes at its next send", async () => {
+  const { connection, rpc, events } = setup();
+  await rpc.close(new Error("The Codex app-server was replaced by the installed version."));
+  expect(events).toEqual([]);
+  await expect(
+    connection.send({ role: "user", clientId: "next", content: "Hello" }),
+  ).rejects.toBeInstanceOf(SessionConnectionUnavailableError);
 });
 
 test("direct subagents call Toy Box tools in their own turns, and other threads are declined", async () => {

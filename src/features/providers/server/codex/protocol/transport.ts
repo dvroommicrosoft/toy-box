@@ -1,5 +1,7 @@
 // Bidirectional JSONL RPC. Reading never awaits a host handler: handlers may
 // issue their own RPC, and blocking the read loop would deadlock that response.
+// One app-server is shared; when another Codex version is installed, it is replaced
+// once no turn runs on it.
 import { homedir } from "node:os";
 import { userEnvironment } from "@/shared/server/userEnvironment";
 import { sharedMap } from "@/shared/server/processState";
@@ -30,6 +32,8 @@ type Pending = {
 };
 
 export class CodexTransport {
+  /** The app-server's Codex version, from its initialize response. */
+  version?: string;
   #nextId = 1;
   #pending = new Map<number, Pending>();
   #notifications = new Set<(notification: RpcNotification) => void>();
@@ -37,6 +41,11 @@ export class CodexTransport {
   #closed = new Set<(error: Error) => void>();
   #failure?: Error;
   #fragments: string[] = [];
+  /** Threads with a turn running or being started, the root's and subagents' alike. */
+  #busyThreads = new Set<string>();
+  /** Set by `closeWhenIdle`: the error to close with once the last turn ends. */
+  #retiring?: Error;
+  #closed$ = Promise.withResolvers<void>();
 
   constructor(
     private readonly write: (line: string) => void,
@@ -51,6 +60,8 @@ export class CodexTransport {
       return Promise.reject(new SessionConnectionUnavailableError(this.#failure.message));
     const id = this.#nextId++;
     const threadId = (params as { threadId?: string } | undefined)?.threadId;
+    const startsTurn = method === "turn/start" && threadId !== undefined;
+    if (startsTurn) this.#busyThreads.add(threadId);
     return new Promise<CodexMethods[K]["result"]>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
@@ -64,6 +75,7 @@ export class CodexTransport {
         void this.close(error instanceof Error ? error : new Error(String(error)));
       }
     }).catch((error: Error) => {
+      if (startsTurn) this.#threadIdle(threadId);
       throw threadId && missingThread.test(error.message)
         ? new SessionNotFoundError(threadId)
         : error;
@@ -98,6 +110,17 @@ export class CodexTransport {
     return () => this.#closed.delete(listener);
   }
 
+  /** Close with `error` once no turn runs, at once when none does; resolves once closed. */
+  closeWhenIdle(error: Error): Promise<void> {
+    this.#retiring ??= error;
+    if (this.#busyThreads.size === 0) void this.close(this.#retiring);
+    return this.#closed$.promise;
+  }
+
+  get closed(): boolean {
+    return this.#failure !== undefined;
+  }
+
   /** @internal Stream framing seam, also used by protocol tests. */
   receive(chunk: string): void {
     let start = 0;
@@ -127,8 +150,15 @@ export class CodexTransport {
             if (![...this.#requests].some((handle) => handle(request)))
               this.reject(request.id, `Unsupported Codex request: ${request.method}`);
           } else {
-            for (const listener of this.#notifications)
-              listener({ method: message.method, params: message.params } as RpcNotification);
+            const notification = {
+              method: message.method,
+              params: message.params,
+            } as RpcNotification;
+            if (notification.method === "turn/started")
+              this.#busyThreads.add(notification.params.threadId);
+            for (const listener of this.#notifications) listener(notification);
+            if (notification.method === "turn/completed" || notification.method === "thread/closed")
+              this.#threadIdle(notification.params.threadId);
           }
         } else if (typeof message.id === "number") {
           const pending = this.#pending.get(message.id);
@@ -161,6 +191,12 @@ export class CodexTransport {
     this.#requests.clear();
     this.#closed.clear();
     await this.terminate();
+    this.#closed$.resolve();
+  }
+
+  #threadIdle(threadId: string): void {
+    this.#busyThreads.delete(threadId);
+    if (this.#retiring && this.#busyThreads.size === 0) void this.close(this.#retiring);
   }
 }
 
@@ -226,16 +262,40 @@ async function openCodexClient(): Promise<CodexTransport> {
     clients.delete("shared");
   });
   try {
-    await transport.request("initialize", {
+    const { userAgent } = await transport.request("initialize", {
       clientInfo: { name: "toy_box", title: "Toy Box", version: "1.0.0" },
       capabilities: { experimentalApi: true, requestAttestation: false },
     });
+    transport.version = userAgentVersion(userAgent);
     transport.notify("initialized");
     return transport;
   } catch (error) {
     void transport.close();
     throw error;
   }
+}
+
+/** The user agent leads with `<originator>/<version>`, such as `toy_box/0.170.0 (Mac OS 15.5; arm64)`. */
+export function userAgentVersion(userAgent: string): string | undefined {
+  return userAgent.match(/^[^/\s]+\/(\S+)/)?.[1];
+}
+
+/**
+ * Close the shared app-server when its version isn't `installedVersion`, so the next caller spawns
+ * the installed one. Running turns finish first: it closes when the last one ends, and idle sessions
+ * resume on the new app-server at their next send. Resolves whether one was replaced, once it is;
+ * an app-server that isn't running or already matches is left alone.
+ */
+export async function replaceOutdatedCodexClient(installedVersion: string): Promise<boolean> {
+  const transport = await clients.get("shared")?.catch(() => undefined);
+  if (!transport || transport.closed || transport.version === installedVersion) return false;
+  console.info(
+    `Replacing the Codex app-server ${transport.version ?? "(unknown version)"} with ${installedVersion} once no turn runs.`,
+  );
+  await transport.closeWhenIdle(
+    new Error("The Codex app-server was replaced by the installed version."),
+  );
+  return true;
 }
 
 export async function stopCodexClient(): Promise<void> {

@@ -35,7 +35,7 @@ listed below.
   `server/cli.ts` owns installation checks through `Bun.which(providerId)` and the shared `--version`
   and `update` commands. Updates compare versions before and after; unchanged does not prove an
   installation is current (some installers require manual updates). Restart Toy Box to use an
-  updated Codex or Claude runtime; Copilot's shared CLI is replaced by Update itself.
+  updated Claude runtime; Copilot's CLI and Codex's app-server are replaced by Update itself.
 - `server/provider.ts` defines `SessionProvider`, `SessionConnection`, and the configuration
   supplied by Sessions. The contract addresses each history by its native ID, and a connection
   exposes the one it runs; Sessions maps public IDs to native ones.
@@ -76,7 +76,7 @@ listed below.
 - `routes/v1/providers.index.ts` lists providers with their status for native clients as
   `{ providers }`, `providers/$providerId.update.ts` runs a provider's CLI update and answers what
   changed, with `restartRequired` when the provider's running process keeps its old version (Copilot
-  replaces its CLI instead, see Lifecycle), and `providers/$providerId.subscription.ts` reads one provider's subscription.
+  and Codex replace their shared process instead, see Lifecycle), and `providers/$providerId.subscription.ts` reads one provider's subscription.
 - [`server/copilot/`](server/copilot/AGENTS.md) implements the contract through the
   GitHub Copilot SDK.
 - [`server/codex/`](server/codex/AGENTS.md) implements it through the Codex app-server.
@@ -117,13 +117,14 @@ within a minute. A turn running on the lost CLI ends with an error, and the sess
 reports its connection unavailable, so Sessions resumes it on the fresh CLI and retries once.
 
 An unchanged version after Update doesn't prove the CLI is current, since some installers need
-manual updates. Update for Copilot compares the running CLI's version with the installed one and,
-when they differ, replaces the shared CLI so its models appear without a restart; a matching
-version restarts nothing. Running turns are never interrupted: the old CLI retires when its last
+manual updates. Update for Copilot and Codex compares the running shared process's version (the
+Copilot CLI's status, the Codex app-server's initialize user agent) with the installed one and, when
+they differ, replaces that process so its models appear without a restart; a matching version
+restarts nothing. Running turns are never interrupted: the old process retires when its last
 running turn ends, and the route waits up to 30 s for that before it answers with the old catalog,
 then rediscovers and broadcasts `providers.changed` once the swap lands. Idle sessions and Channels
-resume on the new CLI at their next send. Codex and Claude processes keep their version, so restart
-Toy Box after installing, removing, or updating those CLIs.
+resume on the new process at their next send. Claude's processes keep their version, so restart
+Toy Box after installing, removing, or updating that CLI.
 
 ## Policies
 

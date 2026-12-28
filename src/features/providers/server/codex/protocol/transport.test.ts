@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
-import { CodexTransport } from "./transport";
+import { describe, expect, onTestFinished, test } from "bun:test";
+import { sharedMap } from "@/shared/server/processState";
+import { CodexTransport, replaceOutdatedCodexClient, userAgentVersion } from "./transport";
 import {
   SessionConnectionUnavailableError,
   SessionNotFoundError,
@@ -73,5 +74,69 @@ describe("Codex bidirectional transport", () => {
     rpc.receive('{"id":7,"method":"future/interactiveRequest","params":{}}\n');
     expect(JSON.parse(written[0]!)).toMatchObject({ id: 7, error: { code: -32601 } });
     void rpc.close();
+  });
+});
+
+describe("replacing an outdated Codex app-server", () => {
+  const clients = sharedMap<Promise<CodexTransport>>("codex-clients");
+  /** A shared app-server on `version` that answers every request with `{}`. */
+  function running(version: string) {
+    const rpc = new CodexTransport((line) => {
+      const { id } = JSON.parse(line) as { id?: number };
+      if (id !== undefined)
+        queueMicrotask(() => rpc.receive(JSON.stringify({ id, result: {} }) + "\n"));
+    });
+    rpc.version = version;
+    clients.set("shared", Promise.resolve(rpc));
+    onTestFinished(() => {
+      clients.delete("shared");
+      void rpc.close();
+    });
+    const notify = (method: string, threadId: string) =>
+      rpc.receive(JSON.stringify({ method, params: { threadId, turn: {} } }) + "\n");
+    return { rpc, notify };
+  }
+
+  test("an idle app-server on another version closes at once, so the next caller spawns the installed one", async () => {
+    expect(userAgentVersion("toy_box/0.172.0-alpha.2 (Mac OS 15.5.0; arm64) vscode/1.0")).toBe(
+      "0.172.0-alpha.2",
+    );
+    const { rpc, notify } = running("0.171.0");
+    notify("turn/started", "thread");
+    notify("turn/completed", "thread");
+
+    expect(await replaceOutdatedCodexClient("0.172.0")).toBe(true);
+    expect(rpc.closed).toBe(true);
+    await expect(rpc.request("thread/read", { threadId: "thread" })).rejects.toBeInstanceOf(
+      SessionConnectionUnavailableError,
+    );
+  });
+
+  test("an app-server on the installed version, or none running, is left alone", async () => {
+    expect(await replaceOutdatedCodexClient("0.172.0")).toBe(false);
+
+    const { rpc } = running("0.172.0");
+    expect(await replaceOutdatedCodexClient("0.172.0")).toBe(false);
+    expect(rpc.closed).toBe(false);
+  });
+
+  test("an outdated app-server waits for every running turn, subagents' and starting ones too", async () => {
+    const { rpc, notify } = running("0.171.0");
+    notify("turn/started", "root");
+    notify("turn/started", "subagent");
+    const starting = rpc.request("turn/start", { threadId: "other", input: [] });
+
+    const replaced = replaceOutdatedCodexClient("0.172.0");
+    await starting;
+    notify("turn/started", "other");
+    notify("turn/completed", "root");
+    notify("turn/completed", "other");
+    await Bun.sleep(0);
+    expect(Bun.peek.status(replaced)).toBe("pending");
+    expect(rpc.closed).toBe(false);
+
+    notify("thread/closed", "subagent");
+    expect(await replaced).toBe(true);
+    expect(rpc.closed).toBe(true);
   });
 });
