@@ -3,7 +3,7 @@
 ## Setup
 
 1. Start app:
-   - `HOME=$(mktemp -d) bun --bun vite dev --port 3101` (never port 3100, the owner's own server)
+   - `env -u COPILOT_HOME -u CODEX_HOME -u CLAUDE_CONFIG_DIR HOME=$(mktemp -d) bun --bun vite dev --port 3101` (never port 3100, the owner's own server)
 2. Open one or more browser sessions:
    - `playwright-cli --session tabA open http://localhost:3101`
    - `playwright-cli --session tabB open http://localhost:3101`
