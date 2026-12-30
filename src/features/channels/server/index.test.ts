@@ -280,6 +280,30 @@ test("reloading agents restarts the lead and every member and keeps the channel 
   expect(reloads).toEqual([{ type: "agents_reloaded", actor: { type: "user" } }]);
 });
 
+test("after a reload, members read a channel whose join and leave messages predate member models", async () => {
+  const db = await openTestDatabase();
+  setPeers();
+  const channels = new ChannelDatabase(db);
+  const channel = await createStoredChannel(channels, { name: "Legacy", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+  await channels.createMember(channelAgent(channel.id, "former", "Former"));
+  await channels.deleteMember("former", { type: "user" });
+  await db`UPDATE channel_messages SET content = json_remove(content, '$.member.model')
+    WHERE channel_id = ${channel.id}`;
+
+  expect(await reloadChannelAgents(channel.id, { type: "user" })).toBe(true);
+
+  const read = await invokeTool("read_channel", { detail: "compact" }, member.id, true);
+  expect(read.messages).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ content: expect.objectContaining({ type: "member_joined" }) }),
+      expect.objectContaining({ content: expect.objectContaining({ type: "member_left" }) }),
+    ]),
+  );
+  expect((await channels.getMember(member.id))?.model).toEqual(member.model);
+});
+
 test("reloading a missing channel changes nothing", async () => {
   await openChannels();
   expect(await reloadChannelAgents("missing", { type: "user" })).toBe(false);

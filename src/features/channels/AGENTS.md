@@ -397,7 +397,9 @@ Tasks stay in the Channel's JSON column, and each edit batch publishes one full-
 unchanged edits allocate no revision. A read publishes only the committed cursor, a bookmark change
 one `bookmarks` event that replaces the list, and profile and status changes update Worker metadata
 and advance the Channel revision. Message, reaction, and artifact tables reference the stable agent
-ID without a foreign key, so authored history survives member removal.
+ID without a foreign key, so authored history survives member removal. Join and leave messages
+recorded before a member's model was fixed at creation carry no model, so they decode with an
+optional one and never add a member to the roster; the live roster still requires it.
 
 Commits persist the reducer's tasks and its request and completion cursors alongside their events,
 so a `tasks` event or an unlinking message is the only way tasks change, and reads select them

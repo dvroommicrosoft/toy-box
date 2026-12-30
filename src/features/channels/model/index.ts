@@ -164,7 +164,7 @@ export function channelMemberIdentity({
   channelId,
   name,
   avatar,
-}: ChannelMember): ChannelCatalog["members"][number] {
+}: RecordedChannelMember): ChannelCatalog["members"][number] {
   return { id, channelId, name, ...(avatar ? { avatar } : {}) };
 }
 
@@ -244,6 +244,17 @@ const channelMemberSchema = channelAgentMetadataSchema
   })
   .strict();
 export type ChannelMember = z.output<typeof channelMemberSchema>;
+
+/** A member as a join or leave message recorded it. Messages recorded before members fixed
+ *  their model at creation carry none, and history must still decode them. */
+const recordedChannelMemberSchema = channelMemberSchema.extend({
+  model: modelConfigurationSchema.optional(),
+});
+export type RecordedChannelMember = z.output<typeof recordedChannelMemberSchema>;
+
+export function isChannelMember(member: RecordedChannelMember): member is ChannelMember {
+  return member.model !== undefined;
+}
 
 export type ChannelAgent = Pick<ChannelMember, "id" | "name" | "role" | "status"> & {
   avatar?: AgentAvatar;
@@ -387,12 +398,12 @@ export type ChannelAvatar = z.output<typeof channelAvatarSchema>;
 
 export const channelSystemMessageContentSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tasks_completed") }).strict(),
-  z.object({ type: z.literal("member_joined"), member: channelMemberSchema }).strict(),
+  z.object({ type: z.literal("member_joined"), member: recordedChannelMemberSchema }).strict(),
   z
     .object({
       type: z.literal("member_left"),
       actor: channelActorSchema,
-      member: channelMemberSchema,
+      member: recordedChannelMemberSchema,
     })
     .strict(),
   z
