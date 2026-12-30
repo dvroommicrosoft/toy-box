@@ -269,8 +269,12 @@ export function respawnDelay(attempt: number): number {
   return Math.min(RESPAWN_FIRST_DELAY_MS * 2 ** attempt, RESPAWN_MAX_DELAY_MS);
 }
 
-/** The delay respawns wait, which tests replace to run the lifecycle in milliseconds. */
-export const respawnSchedule = { delay: respawnDelay };
+/** How long a tool call waits for its server to come back before it fails. */
+export const RESPAWN_CALL_WAIT_MS = 10_000;
+
+/** The delay respawns wait and how long a call waits for one, which tests replace to run the
+ *  lifecycle in milliseconds. */
+export const respawnSchedule = { delay: respawnDelay, callWaitMs: RESPAWN_CALL_WAIT_MS };
 
 function respawn(
   channelId: string,
@@ -340,23 +344,49 @@ async function connect(
     definition,
     client,
     instructions: client.getInstructions() ?? "",
-    tools: tools.map((tool) => ({
-      name: pushServerToolName(definition.name, tool.name),
-      description: `[${definition.name}] ${tool.description ?? ""}`.trim(),
-      parameters: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema),
-      handler: async (args: unknown) => {
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: (args ?? {}) as Record<string, unknown>,
-        });
-        const text = (result.content as { type: string; text?: string }[] | undefined)
-          ?.map((part) => (part.type === "text" ? part.text : `[${part.type}]`))
-          .join("\n");
-        if (result.isError) throw new Error(text || `${tool.name} failed.`);
-        return text || "ok";
-      },
-    })),
+    tools: tools.map((tool) => {
+      const name = pushServerToolName(definition.name, tool.name);
+      return {
+        name,
+        description: `[${definition.name}] ${tool.description ?? ""}`.trim(),
+        parameters: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema),
+        // A session keeps the tools it started with, so each call goes to the server's connection
+        // as it is now, which a respawn may have replaced since.
+        handler: async (args: unknown) => {
+          const live = await liveConnection(channelId, definition.name);
+          if (!live.tools.some((offered) => offered.name === name))
+            throw new Error(`Push server ${definition.name} no longer offers ${tool.name}.`);
+          const result = await live.client.callTool({
+            name: tool.name,
+            arguments: (args ?? {}) as Record<string, unknown>,
+          });
+          const text = (result.content as { type: string; text?: string }[] | undefined)
+            ?.map((part) => (part.type === "text" ? part.text : `[${part.type}]`))
+            .join("\n");
+          if (result.isError) throw new Error(text || `${tool.name} failed.`);
+          return text || "ok";
+        },
+      };
+    }),
   };
+}
+
+const LIVE_CONNECTION_POLL_MS = 50;
+
+/** The server's connection among the Channel's current ones, waiting out a respawn or reconnect for
+ *  up to `respawnSchedule.callWaitMs`. Polling rides out the Channel's connections being replaced,
+ *  as reloading its agents does. */
+async function liveConnection(channelId: string, server: string): Promise<Connection> {
+  const deadline = performance.now() + respawnSchedule.callWaitMs;
+  for (;;) {
+    const live = connections.get(channelId)?.live.get(server);
+    if (live) return live;
+    if (performance.now() >= deadline)
+      throw new Error(
+        `Push server ${server} is not connected and did not reconnect within ${respawnSchedule.callWaitMs / 1000} s.`,
+      );
+    await Bun.sleep(LIVE_CONNECTION_POLL_MS);
+  }
 }
 
 async function closeConnections(entry: ChannelConnections): Promise<void> {

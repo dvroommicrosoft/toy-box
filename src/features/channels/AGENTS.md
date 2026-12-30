@@ -278,7 +278,11 @@ such as Guild's `ait mcp`. The file takes the push adapter's fields under `serve
   without waiting for a lead turn: first after half a second, then with doubling waits capped at 30
   seconds while it keeps failing. Respawns stop once those connections are no longer the Channel's,
   because its servers closed, it was deleted, or its directory changed. The lead's next execution
-  sees the respawned server's fresh tools and instructions.
+  sees the respawned server's fresh tools and instructions. A tool the lead already holds calls
+  whichever connection the Channel has for its server at call time, so it keeps working across a
+  respawn or a reload: a call made while the server is down waits up to 10 seconds for it to come
+  back, then fails naming the server, and a tool the respawned server no longer offers fails saying
+  so.
 - A server that fails to start, or an unreadable config, is reported as a workspace problem
   (`channel-push:<channelId>:<server|config>`) with the server's stderr tail; connecting it, or
   closing the Channel's servers, resolves it.

@@ -11,6 +11,7 @@ import {
   pushEventWake,
   pushServerToolName,
   readPushServerDefinitions,
+  RESPAWN_CALL_WAIT_MS,
   respawnDelay,
   respawnSchedule,
   type PushServerEvent,
@@ -21,6 +22,7 @@ import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 
 afterEach(async () => {
   respawnSchedule.delay = respawnDelay;
+  respawnSchedule.callWaitMs = RESPAWN_CALL_WAIT_MS;
   await closeAllChannelPushServers();
   resolveProblems("channel-push");
 });
@@ -167,8 +169,8 @@ test("an unreadable config becomes a workspace problem", async () => {
   }
 });
 
-// Counts its starts in the file named by its first argument. Its second start adds a tool, and
-// later starts fail while the file says so. `exit` ends it as a redeploy does. It counts before
+// Counts its starts in the file named by its first argument. Its second start retires one tool and
+// adds another, and later starts fail while the file says so. `exit` ends it as a redeploy does. It counts before
 // loading the SDK, so a start shows at once.
 const RESPAWNING_SERVER = `
 import { readFileSync, writeFileSync } from "node:fs";
@@ -188,6 +190,7 @@ server.registerTool("exit", { description: "Exit" }, async () => {
   return { content: [{ type: "text", text: "bye" }] };
 });
 if (start > 1) server.registerTool("added", { description: "Added" }, async () => ({ content: [] }));
+else server.registerTool("retired", { description: "Retired" }, async () => ({ content: [] }));
 server.registerTool("push", { description: "Push" }, async () => {
   setTimeout(() => server.server.notification({
     method: "notifications/claude/channel",
@@ -267,7 +270,11 @@ test("a server whose process exits is respawned without a lead turn, with its ne
   const configuration = () =>
     channelPushServerAgentConfiguration(channel, (_, event) => events.push(event));
   const first = await configuration();
-  expect(first.tools.map(({ name }) => name)).toEqual(["phoenix_exit", "phoenix_push"]);
+  expect(first.tools.map(({ name }) => name)).toEqual([
+    "phoenix_exit",
+    "phoenix_retired",
+    "phoenix_push",
+  ]);
   const warned = spyOn(console, "warn").mockImplementation(() => {});
   try {
     await callTool(first.tools, "phoenix_exit");
@@ -288,6 +295,54 @@ test("a server whose process exits is respawned without a lead turn, with its ne
     (received) => received.length > 0,
   );
   expect(events).toEqual([{ source: "phoenix", content: "from start 2", meta: {} }]);
+});
+
+/** Ends the server through its `exit` tool and settles once its connection has closed. */
+async function exitServer(tools: Tool[]) {
+  const exited = Promise.withResolvers<void>();
+  const warned = spyOn(console, "warn").mockImplementation(() => exited.resolve());
+  try {
+    await callTool(tools, "phoenix_exit");
+    await exited.promise;
+  } finally {
+    warned.mockRestore();
+  }
+}
+
+test("a tool the lead already holds waits out its server's respawn and calls the new process", async () => {
+  scheduleRespawns(() => 200);
+  const fake = await respawningChannel();
+  const events: PushServerEvent[] = [];
+  const { tools } = await channelPushServerAgentConfiguration(
+    { id: "channel-10", directory: fake.directory },
+    (_, event) => events.push(event),
+  );
+  await exitServer(tools);
+  expect(await fake.startCount()).toBe(1);
+  expect(await callTool(tools, "phoenix_push")).toBe("pushed");
+  expect(await fake.startCount()).toBe(2);
+  await eventually(
+    async () => events,
+    (received) => received.length > 0,
+  );
+  expect(events).toEqual([{ source: "phoenix", content: "from start 2", meta: {} }]);
+  await expect(callTool(tools, "phoenix_retired")).rejects.toThrow(
+    "Push server phoenix no longer offers retired.",
+  );
+});
+
+test("a tool call fails naming its server when the server stays down", async () => {
+  scheduleRespawns(() => 60_000);
+  respawnSchedule.callWaitMs = 100;
+  const fake = await respawningChannel();
+  const { tools } = await channelPushServerAgentConfiguration(
+    { id: "channel-11", directory: fake.directory },
+    () => {},
+  );
+  await exitServer(tools);
+  await expect(callTool(tools, "phoenix_push")).rejects.toThrow(
+    "Push server phoenix is not connected",
+  );
 });
 
 test("a respawn that keeps failing backs off and is reported", async () => {
