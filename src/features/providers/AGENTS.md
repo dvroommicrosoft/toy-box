@@ -33,7 +33,8 @@ listed below.
   a minute, so a slow or failed read affects only its own row. The plan's name sits beside the
   version, with its limits beneath.
   `server/cli.ts` owns installation checks through `Bun.which(providerId)` and the shared `--version`
-  and `update` commands. Updates compare versions before and after; unchanged does not prove an
+  and `update` commands. A provider that runs inside Toy Box sets `version` instead: it is always
+  installed, reports that version, and refuses Update. Updates compare versions before and after; unchanged does not prove an
   installation is current (some installers require manual updates). Restart Toy Box to use an
   updated Claude runtime; Copilot's CLI and Codex's app-server are replaced by Update itself.
 - `server/provider.ts` defines `SessionProvider`, `SessionConnection`, and the configuration
@@ -81,6 +82,8 @@ listed below.
   GitHub Copilot SDK.
 - [`server/codex/`](server/codex/AGENTS.md) implements it through the Codex app-server.
 - [`server/claude/`](server/claude/AGENTS.md) implements it through the Claude Agent SDK.
+- `server/scripted/` is a development provider, registered only when the server starts with
+  `TOY_BOX_SCRIPTED_PROVIDER=1`; see [Scripted provider](#scripted-provider).
 
 Sessions consumes the [provider contract](server/provider.ts) for native execution and history. It
 owns public IDs, drafts, the binding to native IDs, role policy, tools, instructions, skills,
@@ -170,6 +173,23 @@ A subscription shows only the limits the signed-in account reports, never invent
 
 Projector changes are proven with real SDK fixtures and replay tests, never hand-written events.
 See the [golden tests](../../../tests/AGENTS.md) for adding a fixture.
+
+## Scripted provider
+
+Scripted lets a dogfood instance run agent turns with no provider CLI or login, so a change to
+Toy Box's agent tools can be exercised end to end. Start the instance with the flag:
+
+```sh
+TOY_BOX_SCRIPTED_PROVIDER=1 env -u COPILOT_HOME -u CODEX_HOME -u CLAUDE_CONFIG_DIR HOME=$(mktemp -d) bun --bun vite dev --port 3101
+```
+
+It lists one model, Scripted, and plays each message as a script. A line
+`/tool <name> <JSON arguments>` calls that session tool, such as
+`/tool read_channel {"detail":"full"}` in a channel member, and every other line is echoed back as
+the reply. A failed or unknown tool shows as a failed call with its error, as it would for a model.
+History is one JSONL file of native records per session in `~/.toy-box/scripted/`, standing in for
+a CLI's transcript, and one projector serves the live stream and replay. Rewind is unsupported.
+`scripts/server-env.ts` drops the flag, so `bun run restart` and deploys never register it on 3100.
 
 ## Upgrades
 

@@ -14,11 +14,14 @@ import * as cli from "./cli";
 import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
 import { claudeProvider } from "./claude/provider";
+import { scriptedProvider } from "./scripted/provider";
 
 export const sessionProviders: readonly SessionProvider[] = [
   copilotProvider,
   codexProvider,
   claudeProvider,
+  // Development only: lets a dogfood instance run turns without a provider login.
+  ...(process.env.TOY_BOX_SCRIPTED_PROVIDER === "1" ? [scriptedProvider] : []),
 ];
 
 type Discovery = { status: Provider["status"]; error?: string; models: Model[] };
@@ -37,8 +40,11 @@ export async function getProviderVersions(): Promise<Record<string, string | und
   return Object.fromEntries(
     await Promise.all(
       sessionProviders
-        .filter(({ id }) => cli.isInstalled(id))
-        .map(async ({ id }) => [id, await cli.readVersion(id).catch(() => undefined)]),
+        .filter(isInstalled)
+        .map(async ({ id, version }) => [
+          id,
+          version ?? (await cli.readVersion(id).catch(() => undefined)),
+        ]),
     ),
   );
 }
@@ -69,7 +75,7 @@ export async function getProviderCatalog() {
     providers.push({
       id: provider.id,
       name: provider.name,
-      status: discovery?.status ?? (cli.isInstalled(provider.id) ? "ready" : "unavailable"),
+      status: discovery?.status ?? (isInstalled(provider) ? "ready" : "unavailable"),
       error: discovery?.error,
     });
     models.push(...(discovery?.models ?? []));
@@ -99,6 +105,7 @@ export async function getProviderSubscription(providerId: string) {
 
 export async function updateProvider(providerId: string) {
   const provider = getInstalledProvider(providerId);
+  if (provider.version) throw new RefusalError(`${provider.name} has no CLI to update.`);
   const result = await cli.updateProvider(provider.id);
   const adopting = provider.adoptInstalledVersion?.(result.version).catch((error: unknown) => {
     console.error(`Unable to restart ${provider.name} on its installed version:`, error);
@@ -185,16 +192,21 @@ export async function stopProviders(): Promise<void> {
 /** Refuses a provider whose CLI isn't installed rather than trying to start it. */
 function getInstalledProvider(providerId: string) {
   const provider = getSessionProvider(providerId);
-  if (!cli.isInstalled(provider.id)) throw new RefusalError(`${provider.name} isn't installed.`);
+  if (!isInstalled(provider)) throw new RefusalError(`${provider.name} isn't installed.`);
   return provider;
+}
+
+/** A provider that runs inside Toy Box is always installed; the rest need their CLI. */
+function isInstalled(provider: SessionProvider) {
+  return provider.version !== undefined || cli.isInstalled(provider.id);
 }
 
 /** Installed providers the owner hasn't disabled. */
 async function enabledProviders(): Promise<SessionProvider[]> {
   const { disabledProviders } = await getSettings();
   for (const id of disabledProviders) resolveProblems(`provider:${id}`);
-  return sessionProviders.filter(({ id }) =>
-    isProviderEnabled(id, cli.isInstalled(id), disabledProviders),
+  return sessionProviders.filter((provider) =>
+    isProviderEnabled(provider.id, isInstalled(provider), disabledProviders),
   );
 }
 

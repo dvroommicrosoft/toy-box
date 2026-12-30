@@ -3,8 +3,10 @@
 
 import { dirname } from "node:path";
 
-// An agent's shell adds its own variables, which the new server would pass to every agent it spawns.
-const CALLER_VARIABLES = /^(COPILOT_|CLAUDE|CODEX_|GIT_|GCM_|SSH_ASKPASS|npm_|TOY_BOX_RESTART)/;
+// An agent's shell adds its own variables, which the new server would pass to every agent it spawns,
+// and a dogfood flag such as TOY_BOX_SCRIPTED_PROVIDER never reaches a release server.
+const CALLER_VARIABLES =
+  /^(COPILOT_|CLAUDE|CODEX_|GIT_|GCM_|SSH_ASKPASS|npm_|TOY_BOX_RESTART|TOY_BOX_SCRIPTED_PROVIDER)/;
 
 export function serverEnv(
   base: Record<string, string | undefined> = process.env,

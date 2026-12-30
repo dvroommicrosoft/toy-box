@@ -38,7 +38,10 @@ describe("logProblems", () => {
 });
 
 test("serverEnv drops the caller's variables and puts the running Bun first", () => {
-  const env = serverEnv({ HOME: "/h", PATH: "/usr/bin", COPILOT_X: "1", GIT_DIR: "x" }, "/b/bun");
+  const env = serverEnv(
+    { HOME: "/h", PATH: "/usr/bin", COPILOT_X: "1", GIT_DIR: "x", TOY_BOX_SCRIPTED_PROVIDER: "1" },
+    "/b/bun",
+  );
 
   expect(env).toEqual({ HOME: "/h", PATH: "/b:/usr/bin" });
 });

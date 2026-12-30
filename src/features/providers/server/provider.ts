@@ -86,6 +86,8 @@ export interface SessionConnection {
 export interface SessionProvider {
   readonly id: string;
   readonly name: string;
+  /** Set by a provider that runs inside Toy Box: it has no CLI to find or update. */
+  readonly version?: string;
   /** Whether the native runtime has credentials to start new work. */
   isSignedIn(): Promise<boolean>;
   listModels(): Promise<Model[]>;
