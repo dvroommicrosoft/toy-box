@@ -1,4 +1,9 @@
-import { compareChannelAgents, isChannelSystemMessage, unlinkChannelTasks } from ".";
+import {
+  compareChannelAgents,
+  isChannelMember,
+  isChannelSystemMessage,
+  unlinkChannelTasks,
+} from ".";
 import type {
   Channel,
   ChannelArtifact,
@@ -171,7 +176,7 @@ function reduceChannelRoster<Roster extends Pick<ChannelState, "lead" | "members
   const member =
     event.type === "member"
       ? event.member
-      : content?.type === "member_joined"
+      : content?.type === "member_joined" && isChannelMember(content.member)
         ? content.member
         : undefined;
   if (member) {
