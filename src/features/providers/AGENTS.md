@@ -2,8 +2,8 @@
 
 Providers owns the model catalog and adapts each installed agent CLI, with its existing login, to
 the shared Sessions model: [Copilot](server/copilot/AGENTS.md) through its SDK,
-[Codex](server/codex/AGENTS.md) through `codex app-server`, and [Claude](server/claude/AGENTS.md)
-through the Claude Agent SDK. It adds no login and no durable storage. A fact the CLI owns, such as
+[Codex](server/codex/AGENTS.md) through `codex app-server`, [Claude](server/claude/AGENTS.md)
+through the Claude Agent SDK, and [Antigravity](server/agy/AGENTS.md) through `agy acp`. It adds no login and no durable storage. A fact the CLI owns, such as
 history, models, sign-in, or its version, is read from the CLI and never stored by Toy Box. Session
 catalogs and versions are read on every request, and models and sign-in once per discovery. History
 is read only through each SDK or protocol, never by parsing native files, except the workarounds
@@ -32,8 +32,8 @@ listed below.
   Each enabled, ready provider reads its account's subscription through its own query, at most once
   a minute, so a slow or failed read affects only its own row. The plan's name sits beside the
   version, with its limits beneath.
-  `server/cli.ts` owns installation checks through `Bun.which(providerId)` and the shared `--version`
-  and `update` commands. A provider that runs inside Toy Box sets `version` instead: it is always
+  `server/cli.ts` owns installation checks through `Bun.which(providerId)`, falling back to
+  `~/.local/bin` for `agy`, and the shared `--version` and `update` commands. A provider that runs inside Toy Box sets `version` instead: it is always
   installed, reports that version, and refuses Update. Updates compare versions before and after; unchanged does not prove an
   installation is current (some installers require manual updates). Restart Toy Box to use an
   updated Claude runtime; Copilot's CLI and Codex's app-server are replaced by Update itself.
@@ -82,6 +82,7 @@ listed below.
   GitHub Copilot SDK.
 - [`server/codex/`](server/codex/AGENTS.md) implements it through the Codex app-server.
 - [`server/claude/`](server/claude/AGENTS.md) implements it through the Claude Agent SDK.
+- [`server/agy/`](server/agy/AGENTS.md) implements it through Antigravity's ACP server.
 - `server/scripted/` is a development provider, registered only when the server starts with
   `TOY_BOX_SCRIPTED_PROVIDER=1`; see [Scripted provider](#scripted-provider).
 
@@ -126,7 +127,8 @@ they differ, replaces that process so its models appear without a restart; a mat
 restarts nothing. Running turns are never interrupted: the old process retires when its last
 running turn ends, and the route waits up to 30 s for that before it answers with the old catalog,
 then rediscovers and broadcasts `providers.changed` once the swap lands. Idle sessions and Channels
-resume on the new process at their next send. Claude's processes keep their version, so restart
+resume on the new process at their next send. Antigravity runs a process per session, and Update
+closes each outdated one once no turn runs on it. Claude's processes keep their version, so restart
 Toy Box after installing, removing, or updating that CLI.
 
 ## Policies
@@ -147,7 +149,8 @@ to the same `SessionEvent` semantics:
   drains its queue before publishing completion, and disconnecting a browser never disconnects the
   provider.
 - Live tool output is a preview the result replaces, since native histories keep only results.
-  Copilot streams it, Codex streams all but each command's first chunk, and Claude streams none.
+  Copilot streams it, Codex streams all but each command's first chunk, and Claude and
+  Antigravity stream none.
 - All three compact long conversations automatically, Claude because Toy Box turns it on.
   Transcripts keep every message across compactions, live and in history, except within Claude
   subagent transcripts.
@@ -205,6 +208,9 @@ complete a real handshake the way the server launches them:
    bun -e 'import { sessionProviders, stopProviders } from "@providers/server"; for (const p of sessionProviders) console.log(p.id, (await p.isSignedIn()) && (await p.listModels()).length); await stopProviders()'
    ```
 
+For Antigravity, also re-record its [session fixture](server/agy/AGENTS.md#verification) when the
+protocol changes.
+
 Then check the workarounds below.
 
 ## Native workarounds
@@ -249,3 +255,6 @@ check the list whenever a provider is upgraded:
   through CLI 0.172.0). Stop interrupts each loaded subagent with an empty `turnId`, the app-server's
   startup interrupt, so it needs no subagent turn IDs. Replace it with `thread/interrupt` once
   openai/codex#40953 ships.
+- Antigravity history (`server/agy/history.ts`): `session/load` replays no message times, models,
+  images, or question answers (seen through CLI 1.6.7), so they are read from the conversation's
+  transcript file. Remove once replay carries them.

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, jest, mock, onTestFinished, spyOn, test 
 import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
 import { claudeProvider } from "./claude/provider";
+import { agyProvider } from "./agy/provider";
 import * as cli from "./cli";
 import type { Model } from "../model";
 import * as workspaceSettings from "@workspace/server/state/settings";
@@ -82,6 +83,7 @@ test("provider rows carry installed versions and enablement", async () => {
       version: undefined,
       enabled: false,
     },
+    { id: "agy", name: agyProvider.name, status: "ready", version: "1.0.0", enabled: true },
   ]);
 });
 
@@ -219,12 +221,16 @@ test("enablement gates discovery and toggling reuses each provider's model cache
       },
     ]),
   }));
-  expect((await listModels()).map(({ provider }) => provider)).toEqual(["copilot", "codex"]);
-  expect((await listSessions()).map(({ providerId }) => providerId)).toEqual(["copilot", "codex"]);
+  expect((await listModels()).map(({ provider }) => provider)).toEqual(["copilot", "codex", "agy"]);
+  expect((await listSessions()).map(({ providerId }) => providerId)).toEqual([
+    "copilot",
+    "codex",
+    "agy",
+  ]);
   expect(readers[2]!.models).not.toHaveBeenCalled();
   expect(readers[2]!.sessions).not.toHaveBeenCalled();
 
-  disabledProviders.push("copilot", "codex");
+  disabledProviders.push("copilot", "codex", "agy");
   expect(await listModels()).toEqual([]);
   expect(await listSessions()).toEqual([]);
   disabledProviders.length = 0;
@@ -232,6 +238,7 @@ test("enablement gates discovery and toggling reuses each provider's model cache
     "copilot",
     "codex",
     "claude",
+    "agy",
   ]);
   for (const reader of readers) expect(reader.models).toHaveBeenCalledTimes(1);
 });

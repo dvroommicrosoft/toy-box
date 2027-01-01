@@ -14,12 +14,14 @@ import * as cli from "./cli";
 import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
 import { claudeProvider } from "./claude/provider";
+import { agyProvider } from "./agy/provider";
 import { scriptedProvider } from "./scripted/provider";
 
 export const sessionProviders: readonly SessionProvider[] = [
   copilotProvider,
   codexProvider,
   claudeProvider,
+  agyProvider,
   // Development only: lets a dogfood instance run turns without a provider login.
   ...(process.env.TOY_BOX_SCRIPTED_PROVIDER === "1" ? [scriptedProvider] : []),
 ];

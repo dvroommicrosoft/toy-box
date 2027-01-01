@@ -1,4 +1,4 @@
-Toy Box is a full-stack binary built on the Bun runtime. It uses installed Codex, GitHub Copilot, and Claude Code CLIs through a shared Providers feature, TanStack Start and Nitro for the SSR web, RPC, SSE, and WebSocket server, React and TanStack Router/Query/Store for the client, and Tailwind and Base UI for its design system.
+Toy Box is a full-stack binary built on the Bun runtime. It uses installed Codex, GitHub Copilot, Claude Code, and Google Antigravity CLIs through a shared Providers feature, TanStack Start and Nitro for the SSR web, RPC, SSE, and WebSocket server, React and TanStack Router/Query/Store for the client, and Tailwind and Base UI for its design system.
 
 This file applies our [Coding Agent Culture](https://gist.github.com/lostintangent/fe01cdf38ff1a370fcb08711a698ecfa) to Toy Box and wins where they differ. Read the culture first: it says how we work and what an instructions file is for, and this file holds only what is specific to Toy Box.
 
