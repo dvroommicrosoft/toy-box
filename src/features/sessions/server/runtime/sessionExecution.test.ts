@@ -1,4 +1,8 @@
-import { SessionNotFoundError, type SessionConnection } from "@providers/server/provider";
+import {
+  SessionNotFoundError,
+  SessionTurnEndedError,
+  type SessionConnection,
+} from "@providers/server/provider";
 import { afterAll, describe, expect, jest, mock, onTestFinished, spyOn, test } from "bun:test";
 import { deleteSessionFiles, writeSessionArtifact } from "../artifacts";
 import * as realSessionProviders from "@sessions/server/providers";
@@ -927,10 +931,15 @@ describe("SessionExecution queued messages", () => {
 
     acknowledged.resolve();
     expect(await steering).toBe(true);
+    await settle();
 
-    expect(sendMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ role: "user", content: "same prompt", immediate: true }),
-    );
+    // The turn ended during the steer and the provider never echoed it, so it starts the next turn.
+    expect(sendMock).toHaveBeenCalledTimes(3);
+    expect(sendMock.mock.lastCall?.[0]).toEqual({
+      role: "user",
+      content: "same prompt",
+      clientId: "q1",
+    });
     expect(execution.getSessionState().queuedMessages).toEqual([
       {
         clientId: "q1",
@@ -1122,6 +1131,128 @@ describe("SessionExecution queued messages", () => {
       error: "An error occurred. Please try again.",
     });
     expect(settled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SessionExecution turn end during a submission", () => {
+  const wake = { ...fileEdit("wake.md", "wake"), immediate: true } as const;
+
+  /** An execution whose immediate sends the test settles itself. */
+  async function openTurn(sessionId: string) {
+    cleanUpExecutionAfterTest(sessionId);
+    const held = Promise.withResolvers<void>();
+    const sent: SessionMessage[] = [];
+    const { session, emit } = makeControllableSession({
+      send: async (message) => {
+        sent.push(message);
+        if (message.immediate) await held.promise;
+      },
+    });
+    const settled = mock();
+    const execution = new SessionExecution(sessionId, session, settled);
+    await execution.deliver(userMessage("opening", "opening-id"));
+    emit({ type: "user_message", content: "opening", clientId: "opening-id" });
+    const status = () => execution.getSessionState().status;
+    return { execution, emit, held, sent, settled, status };
+  }
+
+  /** The next wake and user message each start a turn, in order, once the current one ends. */
+  async function expectFollowUpsRunInOrder({
+    execution,
+    emit,
+    sent,
+    settled,
+  }: Awaited<ReturnType<typeof openTurn>>) {
+    await execution.deliver(fileEdit("later.md", "later"));
+    await execution.deliver(userMessage("reply", "reply"));
+    await execution.deliver(fileEdit("later.md", "later-again"));
+    emit({ type: "end", reason: "idle" });
+    await settle();
+    expect(sent.at(-1)).toMatchObject({ clientId: "later" });
+    emit({ type: "system_message", content: { label: "Edited later.md" }, clientId: "later" });
+    emit({ type: "end", reason: "idle" });
+    await settle();
+    expect(sent.at(-1)).toMatchObject({ clientId: "reply" });
+    emit({ type: "user_message", content: "reply", clientId: "reply" });
+    emit({ type: "end", reason: "idle" });
+    await settle();
+    expect(sent.map(({ clientId }) => clientId).filter((id) => id === "wake")).toHaveLength(2);
+    expect(settled).toHaveBeenCalledTimes(1);
+  }
+
+  test("a wake rejected because the turn ended while it was sending starts the next turn", async () => {
+    const run = await openTurn("session-end-during-send");
+    const { execution, emit, held, sent, status } = run;
+
+    const delivery = execution.deliver(wake);
+    await settle();
+    emit({ type: "end", reason: "idle" });
+    await settle();
+    expect(status()).toBe("thinking");
+    expect(sent).toHaveLength(2);
+
+    held.reject(new SessionTurnEndedError("The turn has ended."));
+    expect(await delivery).toBe("queued");
+    await settle();
+
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toMatchObject({ clientId: "wake" });
+    expect(sent[2]).not.toHaveProperty("immediate");
+    expect(execution.getSessionState().queuedMessages).toEqual([
+      expect.objectContaining({ clientId: "wake", status: "submitted" }),
+    ]);
+
+    emit({ type: "system_message", content: wake.content, clientId: "wake" });
+    await expectFollowUpsRunInOrder(run);
+  });
+
+  test("a steer accepted but never echoed before the turn ends starts the next turn once", async () => {
+    const run = await openTurn("session-end-unechoed");
+    const { execution, emit, held, sent, status } = run;
+
+    const delivery = execution.deliver(wake);
+    await settle();
+    emit({ type: "end", reason: "idle" });
+    held.resolve();
+    await delivery;
+    await settle();
+
+    expect(sent.map(({ clientId }) => clientId)).toEqual(["opening-id", "wake", "wake"]);
+    expect(sent[2]).not.toHaveProperty("immediate");
+    expect(status()).toBe("thinking");
+
+    emit({ type: "system_message", content: wake.content, clientId: "wake" });
+    await expectFollowUpsRunInOrder(run);
+  });
+
+  test("an unechoed steer still submitted when the turn ends starts the next turn", async () => {
+    const { execution, emit, held, sent, status } = await openTurn("session-end-after-steer");
+    held.resolve();
+    await execution.deliver(wake);
+    emit({ type: "end", reason: "idle" });
+    await settle();
+
+    expect(sent.map(({ clientId }) => clientId)).toEqual(["opening-id", "wake", "wake"]);
+    expect(status()).toBe("thinking");
+  });
+
+  test("a turn ending with nothing pending finishes the execution", async () => {
+    const { emit, settled } = await openTurn("session-end-control");
+    emit({ type: "end", reason: "idle" });
+    await settle();
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  test("Stop during a held send never starts another turn", async () => {
+    const { execution, emit, held, sent } = await openTurn("session-end-stop");
+    void execution.deliver(wake).catch(() => {});
+    await settle();
+    emit({ type: "end", reason: "idle" });
+    const stopping = execution.abort();
+    held.reject(new SessionTurnEndedError("The turn has ended."));
+    await stopping;
+    await settle();
+    expect(sent).toHaveLength(2);
   });
 });
 
@@ -1796,7 +1927,7 @@ describe("SessionExecution quiet log", () => {
     expect(execution.logIfQuiet(Date.now() + bound + 60_000)).toBe(true);
     expect(warn).toHaveBeenLastCalledWith(
       expect.stringMatching(
-        /^Session session-quiet-log \(native native-quiet\): thinking with no provider events for 1[01] min, 1 queued\.$/,
+        /^Session session-quiet-log \(native native-quiet\): thinking with no provider events for 1[01] min, 1 queued \(head queued, submitting false, end pending false, provider turn none\)\.$/,
       ),
     );
     expect(execution.logIfQuiet(Date.now() + 2 * bound)).toBe(false);
