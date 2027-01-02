@@ -4,12 +4,16 @@ import { delimiter, dirname, join } from "node:path";
 // Where a CLI's own installer puts it, which a server started outside a shell may lack on PATH.
 const INSTALL_DIRECTORIES: Record<string, string> = { agy: ".local/bin" };
 
-// Provider IDs name their CLIs, which all support --version and update.
-export function findCli(providerId: string): string | undefined {
+// Provider IDs name their CLIs, which all support --version and update. The deploy preflight passes
+// the environment the next server will inherit.
+export function findCli(
+  providerId: string,
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
   const directory = INSTALL_DIRECTORIES[providerId];
   return (
-    Bun.which(providerId) ??
-    (directory && Bun.which(providerId, { PATH: join(homedir(), directory) })) ??
+    Bun.which(providerId, { PATH: env.PATH ?? "" }) ??
+    (directory && Bun.which(providerId, { PATH: join(env.HOME || homedir(), directory) })) ??
     undefined
   );
 }

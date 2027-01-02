@@ -151,9 +151,9 @@ to the same `SessionEvent` semantics:
 - Live tool output is a preview the result replaces, since native histories keep only results.
   Copilot streams it, Codex streams all but each command's first chunk, and Claude and
   Antigravity stream none.
-- All three compact long conversations automatically, Claude because Toy Box turns it on.
-  Transcripts keep every message across compactions, live and in history, except within Claude
-  subagent transcripts.
+- Copilot, Codex, Claude, and Antigravity compact long conversations automatically, Claude because
+  Toy Box turns it on. Transcripts keep every message across compactions, live and in history,
+  except within Claude subagent transcripts.
 - Optional presentation, such as Copilot canvases, stays in its provider's projection, so shared
   consumers never require every provider to emit it.
 

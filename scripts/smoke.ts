@@ -3,19 +3,19 @@
 // against the restarted server. A provider counts as working when discovery lists its models.
 
 import { $ } from "bun";
+import { findCli } from "../src/features/providers/server/cli.ts";
 
 /** What is wrong with the environment a server would start in; empty when it is fine. */
 export function preflightProblems(
   env: Record<string, string>,
   expected: string[],
-  which: (command: string, path: string) => string | null = (command, path) =>
-    Bun.which(command, { PATH: path }),
+  find: typeof findCli = findCli,
 ): string[] {
   const problems: string[] = [];
   if (!env.HOME?.trim()) problems.push("HOME is unset or empty");
-  const missing = expected.filter((provider) => !which(provider, env.PATH ?? ""));
+  const missing = expected.filter((provider) => !find(provider, env));
   for (const provider of missing) {
-    problems.push(`\`${provider}\` is not on the server's PATH (${env.PATH})`);
+    problems.push(`\`${provider}\` can't be found from the server's PATH (${env.PATH}) and HOME`);
   }
   return problems;
 }
