@@ -1,38 +1,10 @@
 import { expect, test } from "bun:test";
-import { nativeModelId, parseModelId, parseModels } from "./models";
-import { serveAgyTools, stopAgyTools } from "./tools";
 import { z } from "zod";
-
-// `agy models` output, agy 1.6.7.
-const MODELS = `Fetching available models...
-gemini-helium-high\tGemini Helium (High)
-gemini-helium-low\tGemini Helium (Low)
-gemini-4-hydrogen-medium\tGemini Hydrogen (Medium)
-`;
-
-test("each model is listed once with its efforts, which select a native model again", () => {
-  expect(parseModels(MODELS)).toEqual([
-    {
-      id: "gemini-helium",
-      name: "Gemini Helium",
-      provider: "agy",
-      supportedReasoningEfforts: ["low", "high"],
-      defaultReasoningEffort: "high",
-    },
-    {
-      id: "gemini-4-hydrogen",
-      name: "Gemini Hydrogen",
-      provider: "agy",
-      supportedReasoningEfforts: ["medium"],
-      defaultReasoningEffort: "medium",
-    },
-  ]);
-  expect(nativeModelId(parseModelId("gemini-4-hydrogen-medium"))).toBe("gemini-4-hydrogen-medium");
-});
+import { serveAcpTools, stopAcpTools } from "./tools";
 
 test("the MCP server serves a session's tools to its token alone and reports terminal ones", async () => {
   const terminated: string[] = [];
-  const { address, dispose } = serveAgyTools({
+  const { address, dispose } = serveAcpTools({
     tools: [
       {
         name: "finish",
@@ -43,6 +15,7 @@ test("the MCP server serves a session's tools to its token alone and reports ter
       },
     ],
     onTerminal: (name) => terminated.push(name),
+    toolMeta: { "test/alwaysLoad": true },
   });
   const call = (method: string, params: object, authorization = address.headers[0]!.value) =>
     fetch(address.url, {
@@ -57,7 +30,7 @@ test("the MCP server serves a session's tools to its token alone and reports ter
 
   expect((await call("tools/list", {}, "Bearer other")).status).toBe(401);
   expect(await (await call("tools/list", {})).json()).toMatchObject({
-    result: { tools: [{ name: "finish", _meta: { "antigravity/alwaysLoad": true } }] },
+    result: { tools: [{ name: "finish", _meta: { "test/alwaysLoad": true } }] },
   });
   expect(
     await (await call("tools/call", { name: "finish", arguments: { text: "done" } })).json(),
@@ -66,5 +39,5 @@ test("the MCP server serves a session's tools to its token alone and reports ter
 
   dispose();
   expect((await call("tools/list", {})).status).toBe(401);
-  await stopAgyTools();
+  await stopAcpTools();
 });

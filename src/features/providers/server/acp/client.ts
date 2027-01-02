@@ -1,6 +1,6 @@
-// One `agy acp` process speaking ACP, JSON-RPC 2.0 over JSON lines. Each attached session owns a
-// process, and catalog and history reads spawn short-lived ones. Reading never awaits a host
-// handler, which may itself wait on the user.
+// One CLI process speaking the Agent Client Protocol, JSON-RPC 2.0 over JSON lines. Each attached
+// session owns a process, and catalog and history reads spawn short-lived ones. Reading never
+// awaits a host handler, which may itself wait on the user.
 import { homedir } from "node:os";
 import {
   SessionConnectionUnavailableError,
@@ -15,7 +15,16 @@ import type { AcpMethods, AcpRequest, SessionNotification } from "./protocol";
 // ACP's resource-not-found code.
 const MISSING_SESSION = -32002;
 
-const liveClients = sharedSet<AgyClient>("agy-clients");
+const liveClients = sharedSet<AcpClient>("acp-clients");
+
+/** A CLI that serves ACP. */
+export type AcpAgent = {
+  /** The provider's ID, which is also its executable's name. */
+  id: string;
+  /** The name errors show. */
+  name: string;
+  args: string[];
+};
 
 type Pending = {
   resolve: (result: never) => void;
@@ -23,7 +32,7 @@ type Pending = {
   timer?: ReturnType<typeof setTimeout>;
 };
 
-export class AgyClient {
+export class AcpClient {
   /** The CLI's version, from its initialize response. */
   version?: string;
   #nextId = 1;
@@ -38,24 +47,25 @@ export class AgyClient {
   #closed = Promise.withResolvers<void>();
 
   constructor(
+    readonly agent: AcpAgent,
     private readonly write: (line: string) => void,
     private readonly terminate: () => Promise<void> = async () => {},
   ) {}
 
-  /** Start and initialize a process. The CLI treats its own directory as a workspace, so a
+  /** Start and initialize a process. A CLI can treat its own directory as a workspace, so a
    *  session's process starts in the session's directory. */
-  static async start(directory = homedir()): Promise<AgyClient> {
-    const executable = findCli("agy");
-    if (!executable) throw new Error("Could not find agy.");
-    // Toy Box's trusted-owner policy: native tools never wait for approval.
-    const child = Bun.spawn([executable, "acp", "--dangerously-skip-permissions"], {
+  static async start(agent: AcpAgent, directory = homedir()): Promise<AcpClient> {
+    const executable = findCli(agent.id);
+    if (!executable) throw new Error(`Could not find ${agent.id}.`);
+    const child = Bun.spawn([executable, ...agent.args], {
       cwd: directory,
       env: userEnvironment(),
       stdin: "pipe",
       stdout: "pipe",
       stderr: "ignore",
     });
-    const client = new AgyClient(
+    const client = new AcpClient(
+      agent,
       (line) => {
         void child.stdin.write(line);
         void child.stdin.flush();
@@ -70,7 +80,7 @@ export class AgyClient {
     };
     void read()
       .catch(console.error)
-      .then(async () => client.close(new Error(`Antigravity exited (${await child.exited}).`)))
+      .then(async () => client.close(new Error(`${agent.name} exited (${await child.exited}).`)))
       .catch(console.error);
     try {
       const { agentInfo } = await client.request("initialize", {
@@ -104,7 +114,7 @@ export class AgyClient {
         ? undefined
         : setTimeout(() => {
             this.#pending.delete(id);
-            reject(new Error(`Antigravity ${method} timed out.`));
+            reject(new Error(`${this.agent.name} ${method} timed out.`));
           }, 120_000);
       timer?.unref();
       this.#pending.set(id, { resolve, reject, timer });
@@ -148,7 +158,7 @@ export class AgyClient {
     return this.#closed.promise;
   }
 
-  async close(error = new Error("Antigravity closed.")): Promise<void> {
+  async close(error = new Error(`${this.agent.name} closed.`)): Promise<void> {
     if (this.#failure) return this.#closed.promise;
     this.#failure = error;
     liveClients.delete(this);
@@ -176,7 +186,7 @@ export class AgyClient {
       try {
         this.#dispatch(JSON.parse(line));
       } catch (error) {
-        console.warn("Antigravity sent an unreadable message:", error);
+        console.warn(`${this.agent.name} sent an unreadable message:`, error);
       }
     }
   }
@@ -219,13 +229,18 @@ export class AgyClient {
   }
 }
 
-/** Replace processes on another CLI version as their turns end; their sessions resume on the next. */
-export async function replaceOutdatedAgyClients(version: string): Promise<boolean> {
-  const outdated = [...liveClients].filter((client) => client.version !== version);
+/** Replace `id`'s processes on another CLI version as their turns end; their sessions resume on
+ *  the next. */
+export async function replaceOutdatedAcpClients(id: string, version: string): Promise<boolean> {
+  const outdated = clientsOf(id).filter((client) => client.version !== version);
   await Promise.all(outdated.map((client) => client.closeWhenIdle()));
   return outdated.length > 0;
 }
 
-export async function stopAgyClients(): Promise<void> {
-  await Promise.all([...liveClients].map((client) => client.close()));
+export async function stopAcpClients(id: string): Promise<void> {
+  await Promise.all(clientsOf(id).map((client) => client.close()));
+}
+
+function clientsOf(id: string): AcpClient[] {
+  return [...liveClients].filter((client) => client.agent.id === id);
 }

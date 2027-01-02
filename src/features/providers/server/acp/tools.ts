@@ -10,14 +10,16 @@ import type { McpServer as McpServerAddress } from "./protocol";
 type Registration = {
   tools: SessionConfiguration["tools"];
   onTerminal: (name: string) => void;
+  /** Metadata its CLI reads on every listed tool. */
+  toolMeta?: Record<string, unknown>;
 };
 
-const registrations = sharedMap<Registration>("agy-tools");
-const listener = getProcessValue("agy-tool-server", () => ({
+const registrations = sharedMap<Registration>("acp-tools");
+const listener = getProcessValue("acp-tool-server", () => ({
   server: undefined as ReturnType<typeof Bun.serve> | undefined,
 }));
 
-export function serveAgyTools(registration: Registration) {
+export function serveAcpTools(registration: Registration) {
   const token = crypto.randomUUID();
   registrations.set(token, registration);
   // Tools can wait on other sessions, so requests never idle out.
@@ -25,7 +27,7 @@ export function serveAgyTools(registration: Registration) {
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
-    fetch: handleAgyToolRequest,
+    fetch: handleToolRequest,
   });
   const address: McpServerAddress = {
     type: "http",
@@ -36,14 +38,14 @@ export function serveAgyTools(registration: Registration) {
   return { address, dispose: () => void registrations.delete(token) };
 }
 
-export async function stopAgyTools(): Promise<void> {
+export async function stopAcpTools(): Promise<void> {
   registrations.clear();
   const { server } = listener;
   listener.server = undefined;
   await server?.stop(true);
 }
 
-async function handleAgyToolRequest(request: Request): Promise<Response> {
+async function handleToolRequest(request: Request): Promise<Response> {
   const token = request.headers.get("authorization")?.replace(/^Bearer /, "");
   const registration = token ? registrations.get(token) : undefined;
   if (!registration) return new Response(null, { status: 401 });
@@ -54,15 +56,14 @@ async function handleAgyToolRequest(request: Request): Promise<Response> {
   return transport.handleRequest(request);
 }
 
-function createToolServer({ tools, onTerminal }: Registration): McpServer {
+function createToolServer({ tools, onTerminal, toolMeta }: Registration): McpServer {
   const instance = new McpServer({ name: "toybox", version: "1" }, { capabilities: { tools: {} } });
   instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       inputSchema: toolInputSchema(tool.parameters),
-      // A deferred tool costs the model a file read to learn its schema, so every one is loaded.
-      _meta: { "antigravity/alwaysLoad": true },
+      _meta: toolMeta,
     })),
   }));
   instance.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {

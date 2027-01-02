@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { stat } from "node:fs/promises";
 import type { SessionEvent } from "@sessions/model";
 import { SessionNotFoundError } from "@providers/server/provider";
-import { AgyClient } from "./client";
+import { AcpClient } from "../acp/client";
+import { agyAgent } from "./agent";
 import { createAgyProjector, type AgyHistoryDetails } from "./projector";
-import type { AcpMethods, SessionUpdate } from "./protocol";
+import type { AcpMethods, SessionUpdate } from "../acp/protocol";
 
 export type AgySession = AcpMethods["session/list"]["result"]["sessions"][number];
 
@@ -19,7 +20,7 @@ type TranscriptStep = {
   media?: { mime_type: string; uri: string }[];
 };
 
-export async function listAgySessions(client: AgyClient): Promise<AgySession[]> {
+export async function listAgySessions(client: AcpClient): Promise<AgySession[]> {
   const sessions: AgySession[] = [];
   let cursor: string | undefined;
   do {
@@ -32,7 +33,7 @@ export async function listAgySessions(client: AgyClient): Promise<AgySession[]> 
 
 /** Replay in a process of its own, which never disturbs the one running the session. */
 export async function readAgyHistory(sessionId: string): Promise<SessionEvent[]> {
-  const client = await AgyClient.start();
+  const client = await AcpClient.start(agyAgent);
   try {
     const session = (await listAgySessions(client)).find((s) => s.sessionId === sessionId);
     if (!session) throw new SessionNotFoundError(sessionId);

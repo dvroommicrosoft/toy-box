@@ -1,4 +1,4 @@
-// The parts of the Agent Client Protocol that `agy acp` speaks and this provider reads.
+// The parts of the Agent Client Protocol that Toy Box's ACP providers speak and read.
 
 export type ContentBlock =
   | { type: "text"; text: string }
@@ -62,7 +62,7 @@ export type McpServer = {
 type SessionSetup = {
   cwd: string;
   mcpServers: McpServer[];
-  _meta?: { antigravity: { systemPrompt: { append: string } } };
+  _meta?: Record<string, unknown>;
 };
 
 type SessionInfo = { sessionId: string; cwd: string; title?: string; updatedAt?: string };

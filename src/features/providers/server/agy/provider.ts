@@ -5,7 +5,9 @@ import type { SessionConfiguration, SessionProvider } from "@providers/server/pr
 import { findCli } from "@providers/server/cli";
 import type { SessionSkill } from "@sessions/model";
 import { userEnvironment } from "@/shared/server/userEnvironment";
-import { AgyClient, replaceOutdatedAgyClients, stopAgyClients } from "./client";
+import { AcpClient, replaceOutdatedAcpClients, stopAcpClients } from "../acp/client";
+import { serveAcpTools, stopAcpTools } from "../acp/tools";
+import { agyAgent } from "./agent";
 import { AgyConnection } from "./connection";
 import {
   listAgySessions,
@@ -15,7 +17,6 @@ import {
   type AgySession,
 } from "./history";
 import { nativeModelId, parseModelId, parseModels } from "./models";
-import { serveAgyTools, stopAgyTools } from "./tools";
 
 export const agyProvider: SessionProvider = {
   id: "agy",
@@ -60,10 +61,10 @@ export const agyProvider: SessionProvider = {
     const { exitCode, output } = await runAgy(["conversations", "clean", "--yes", nativeId]);
     if (exitCode && !output.includes(`"${nativeId}" not found`)) throw new Error(output.trim());
   },
-  adoptInstalledVersion: replaceOutdatedAgyClients,
+  adoptInstalledVersion: (version) => replaceOutdatedAcpClients(agyAgent.id, version),
   async stop() {
-    await stopAgyClients();
-    await stopAgyTools();
+    await stopAcpClients(agyAgent.id);
+    await stopAcpTools();
   },
 };
 
@@ -72,11 +73,13 @@ async function connect(
   nativeId: string | undefined,
   configuration: SessionConfiguration,
 ): Promise<AgyConnection> {
-  const client = await AgyClient.start(configuration.directory);
+  const client = await AcpClient.start(agyAgent, configuration.directory);
   let connection: AgyConnection | undefined;
-  const tools = serveAgyTools({
+  const tools = serveAcpTools({
     tools: configuration.tools,
     onTerminal: (name) => connection?.terminate(name),
+    // A deferred tool costs the model a file read to learn its schema, so every one is loaded.
+    toolMeta: { "antigravity/alwaysLoad": true },
   });
   try {
     const setup = {
@@ -145,8 +148,8 @@ async function listSkills(skillDirectories: readonly string[]): Promise<SessionS
   return skills;
 }
 
-async function withClient<T>(read: (client: AgyClient) => Promise<T>): Promise<T> {
-  const client = await AgyClient.start();
+async function withClient<T>(read: (client: AcpClient) => Promise<T>): Promise<T> {
+  const client = await AcpClient.start(agyAgent);
   try {
     return await read(client);
   } finally {
