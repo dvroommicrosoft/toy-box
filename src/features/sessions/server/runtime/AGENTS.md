@@ -49,13 +49,13 @@ supervisor abstraction, or an alternate execution model.
   end
 
 **The mailbox.** Steering sends a queued user message into the running turn instead of opening a
-turn of its own. A `background` status means the assistant is ready while background work keeps
-the execution alive, so queued input drains without finishing it. An immediate message that
-arrives while another submission is in flight, the opening message's too while its turn sets the
-model, queues behind it rather than steering a turn the provider hasn't started. An idle end
-during a submission waits for it to settle rather than draining past it, and a steer the provider
-accepted but never echoed, or one rejected with `SessionTurnEndedError`, returns to the queue and
-starts the next turn instead of leaving the execution running with no provider turn.
+turn of its own. A `background` status means the assistant is ready while background work keeps the
+execution alive, so queued input drains without finishing it. An immediate message that arrives
+while another submission is in flight, or while the opening turn sets its model, queues behind it
+rather than steering a turn the provider hasn't started. An idle end during a submission waits for
+it to settle rather than draining past it, and a steer the provider accepted but never echoed, or
+one rejected with `SessionTurnEndedError`, returns to the queue and starts the next turn instead of
+leaving the execution running with no provider turn.
 
 **Artifacts.** Files' artifact watcher outlives every execution. A live stream learns of artifact
 changes through canonical events, and an idle snapshot lists its files when loaded, so streams
