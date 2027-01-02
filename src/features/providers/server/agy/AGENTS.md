@@ -11,8 +11,9 @@ owner's existing CLI sign-in. The CLI's ID is the session's native ID.
   Processes start with `--dangerously-skip-permissions`, Toy Box's trusted-owner policy. Update
   closes a process on another version once no turn runs on it.
 - `connection.ts` owns turns, steering, Stop, model switches, and questions. A second prompt steers
-  the running turn and answers the first at once, so only the latest prompt ends it. The CLI never
-  echoes live input, so the connection emits it.
+  the running turn and answers the first at once, so only the latest prompt ends it. An immediate
+  send finding no running turn throws `SessionTurnEndedError`, and the runtime starts that message
+  as the next turn. The CLI never echoes live input, so the connection emits it.
 - `tools.ts` serves Toy Box tools, which ACP takes only as MCP servers: one loopback HTTP server,
   where each session's bearer token selects its tools. Every tool is `alwaysLoad`. A successful
   terminal tool cancels the turn once the CLI records its result.
