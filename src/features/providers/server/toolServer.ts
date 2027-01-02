@@ -42,7 +42,18 @@ export async function stopToolServer(): Promise<void> {
   await server?.stop(true);
 }
 
+/** Bun.serve takes only its own Response, and Vite's dev server replaces the global one with a
+ *  look-alike that inherits from it. */
 async function handleToolRequest(request: Request): Promise<Response> {
+  const response = await answerToolRequest(request);
+  let NativeResponse = Response;
+  while (Object.getPrototypeOf(NativeResponse).prototype)
+    NativeResponse = Object.getPrototypeOf(NativeResponse);
+  const { body, status, headers } = response;
+  return new NativeResponse(body, { status, headers });
+}
+
+async function answerToolRequest(request: Request): Promise<Response> {
   const token = request.headers.get("authorization")?.replace(/^Bearer /, "");
   const registration = token ? registrations.get(token) : undefined;
   if (!registration) return new Response(null, { status: 401 });

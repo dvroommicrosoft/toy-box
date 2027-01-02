@@ -8,6 +8,8 @@ import { projectHistory } from "./projector";
 import type { OpenCodeEvent, StoredMessage } from "./protocol";
 // Events and stored messages recorded from opencode 1.19.6.
 import fixture from "./session.fixture.json";
+// A reply that writes text, then calls a tool: the CLI closes the text after the call starts.
+import textThenTool from "./text.fixture.json";
 
 type Recorded = OpenCodeEvent | { type: "probe.mark"; name: string };
 type Recording = {
@@ -16,7 +18,10 @@ type Recording = {
   messages: StoredMessage[];
   childMessages: Record<string, StoredMessage[]>;
 };
-const recordings = fixture as unknown as Record<keyof typeof fixture, Recording>;
+const recordings = { ...fixture, text: textThenTool } as unknown as Record<
+  keyof typeof fixture | "text",
+  Recording
+>;
 
 /** A client whose requests are recorded rather than sent. */
 class RecordingClient extends OpenCodeClient {
@@ -105,7 +110,7 @@ const messages = (events: SessionEvent[]) =>
     JSON.parse(JSON.stringify(message, (key, value) => (key === "clientId" ? undefined : value))),
   );
 
-test.each(["tools", "files", "patch"] as const)(
+test.each(["tools", "files", "patch", "text"] as const)(
   "a live %s session reads back the same",
   async (name) => {
     const recording = recordings[name];

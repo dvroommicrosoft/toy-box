@@ -1,0 +1,818 @@
+{
+  "sessionId": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+  "events": [
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "user",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "time": { "created": 1798872254500 },
+          "agent": "build",
+          "model": { "providerID": "opencode", "modelID": "deepseek-v4.1-flash-free" },
+          "system": "Obey requests exactly and briefly."
+        }
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "type": "text",
+          "text": "In one reply, first write exactly the sentence 'I will read one.txt.' and then, after that text, call the read tool on one.txt. When you have the result, answer with its content.",
+          "messageID": "msg_2d5244824001ONYIDYBoZN610k",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "id": "prt_2d5244826001yspl5MLzyPS8A2"
+        },
+        "time": 1798872254502
+      }
+    },
+    {
+      "type": "session.status",
+      "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg", "status": { "type": "busy" } }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+          "cost": 0,
+          "tokens": { "input": 0, "output": 0, "reasoning": 0, "cache": { "read": 0, "write": 0 } },
+          "modelID": "deepseek-v4.1-flash-free",
+          "providerID": "opencode",
+          "time": { "created": 1798872254656 },
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg"
+        }
+      }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "role": "user",
+          "time": { "created": 1798872254500 },
+          "agent": "build",
+          "model": { "providerID": "opencode", "modelID": "deepseek-v4.1-flash-free" },
+          "system": "Obey requests exactly and briefly.",
+          "id": "msg_2d5244824001ONYIDYBoZN610k",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "summary": { "diffs": [] }
+        }
+      }
+    },
+    {
+      "type": "session.status",
+      "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg", "status": { "type": "busy" } }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244d5a001PCfNVzjtSNZyqt",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "step-start"
+        },
+        "time": 1798872255834
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244d5d001kGxzrnD01WuxjT",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "reasoning",
+          "text": "",
+          "time": { "start": 1798872255837 }
+        },
+        "time": 1798872255837
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": "The"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": " user wants me to write exactly the sentence 'I will read"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": " one.txt.' and then call the read tool on one.txt"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": ". Let me do that. I need to output"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": " the text first, then call the tool. In this"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": " format, I can put text and tool call in the same reply"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244d5d001kGxzrnD01WuxjT",
+        "field": "text",
+        "delta": ".\n\nLet me find one.txt in the working directory."
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244d5d001kGxzrnD01WuxjT",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "reasoning",
+          "text": "The user wants me to write exactly the sentence 'I will read one.txt.' and then call the read tool on one.txt. Let me do that. I need to output the text first, then call the tool. In this format, I can put text and tool call in the same reply.\n\nLet me find one.txt in the working directory.",
+          "time": { "start": 1798872255837, "end": 1798872256153 }
+        },
+        "time": 1798872256153
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244e9d001nfQYGKETmp7etH",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "text",
+          "text": "",
+          "time": { "start": 1798872256157 }
+        },
+        "time": 1798872256157
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "partID": "prt_2d5244e9d001nfQYGKETmp7etH",
+        "field": "text",
+        "delta": "I will read one.txt."
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244ebf001zvRjjVbp2E5db1",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_99248929054142b0948434b4",
+          "state": { "status": "pending", "input": {}, "raw": "" }
+        },
+        "time": 1798872256191
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_99248929054142b0948434b4",
+          "state": {
+            "status": "running",
+            "input": { "filePath": "/private/tmp/toybox-rec.3awphM/one.txt" },
+            "time": { "start": 1798872256314 }
+          },
+          "id": "prt_2d5244ebf001zvRjjVbp2E5db1",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X"
+        },
+        "time": 1798872256314
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_99248929054142b0948434b4",
+          "state": {
+            "status": "completed",
+            "input": { "filePath": "/private/tmp/toybox-rec.3awphM/one.txt" },
+            "output": "<path>/private/tmp/toybox-rec.3awphM/one.txt</path>\n<type>file</type>\n<content>\n1: alpha\n\n(End of file - total 1 lines)\n</content>",
+            "metadata": {
+              "preview": "alpha",
+              "truncated": false,
+              "loaded": [],
+              "display": {
+                "type": "file",
+                "path": "/private/tmp/toybox-rec.3awphM/one.txt",
+                "text": "alpha",
+                "lineStart": 1,
+                "lineEnd": 1,
+                "totalLines": 1,
+                "truncated": false
+              }
+            },
+            "title": "private/tmp/toybox-rec.3awphM/one.txt",
+            "time": { "start": 1798872256314, "end": 1798872256323 }
+          },
+          "id": "prt_2d5244ebf001zvRjjVbp2E5db1",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X"
+        },
+        "time": 1798872256323
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244e9d001nfQYGKETmp7etH",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "text",
+          "text": "I will read one.txt.",
+          "time": { "start": 1798872256157, "end": 1798872256338 }
+        },
+        "time": 1798872256338
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5244f56001FYMMAa14lC1jx8",
+          "reason": "tool-calls",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "step-finish",
+          "tokens": {
+            "total": 8401,
+            "input": 6480,
+            "output": 58,
+            "reasoning": 71,
+            "cache": { "write": 0, "read": 1792 }
+          },
+          "cost": 0
+        },
+        "time": 1798872256342
+      }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+          "cost": 0,
+          "tokens": {
+            "total": 8401,
+            "input": 6480,
+            "output": 58,
+            "reasoning": 71,
+            "cache": { "write": 0, "read": 1792 }
+          },
+          "modelID": "deepseek-v4.1-flash-free",
+          "providerID": "opencode",
+          "time": { "created": 1798872254656, "completed": 1798872256347 },
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "finish": "tool-calls"
+        }
+      }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+          "cost": 0,
+          "tokens": {
+            "total": 8401,
+            "input": 6480,
+            "output": 58,
+            "reasoning": 71,
+            "cache": { "write": 0, "read": 1792 }
+          },
+          "modelID": "deepseek-v4.1-flash-free",
+          "providerID": "opencode",
+          "time": { "created": 1798872254656, "completed": 1798872256347 },
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "finish": "tool-calls"
+        }
+      }
+    },
+    {
+      "type": "session.status",
+      "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg", "status": { "type": "busy" } }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+          "cost": 0,
+          "tokens": { "input": 0, "output": 0, "reasoning": 0, "cache": { "read": 0, "write": 0 } },
+          "modelID": "deepseek-v4.1-flash-free",
+          "providerID": "opencode",
+          "time": { "created": 1798872256349 },
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg"
+        }
+      }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "role": "user",
+          "time": { "created": 1798872254500 },
+          "agent": "build",
+          "model": { "providerID": "opencode", "modelID": "deepseek-v4.1-flash-free" },
+          "system": "Obey requests exactly and briefly.",
+          "summary": { "diffs": [] },
+          "id": "msg_2d5244824001ONYIDYBoZN610k",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg"
+        }
+      }
+    },
+    {
+      "type": "session.status",
+      "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg", "status": { "type": "busy" } }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5245310001Pi24G5X6g7qYco",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "step-start"
+        },
+        "time": 1798872257296
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5245313001AzAQsoHPSZjJXw",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "reasoning",
+          "text": "",
+          "time": { "start": 1798872257299 }
+        },
+        "time": 1798872257299
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "partID": "prt_2d5245313001AzAQsoHPSZjJXw",
+        "field": "text",
+        "delta": "The"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "partID": "prt_2d5245313001AzAQsoHPSZjJXw",
+        "field": "text",
+        "delta": " user asked: write exactly the sentence 'I will read one"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "partID": "prt_2d5245313001AzAQsoHPSZjJXw",
+        "field": "text",
+        "delta": ".txt.' then call read tool on one"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "partID": "prt_2d5245313001AzAQsoHPSZjJXw",
+        "field": "text",
+        "delta": ".txt. I did that. Now answer"
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "partID": "prt_2d5245313001AzAQsoHPSZjJXw",
+        "field": "text",
+        "delta": " with its content: \"alpha\"."
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d5245313001AzAQsoHPSZjJXw",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "reasoning",
+          "text": "The user asked: write exactly the sentence 'I will read one.txt.' then call read tool on one.txt. I did that. Now answer with its content: \"alpha\".",
+          "time": { "start": 1798872257299, "end": 1798872257478 }
+        },
+        "time": 1798872257478
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d52453c800188POpiV5phS1fF",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "text",
+          "text": "",
+          "time": { "start": 1798872257480 }
+        },
+        "time": 1798872257480
+      }
+    },
+    {
+      "type": "message.part.delta",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "partID": "prt_2d52453c800188POpiV5phS1fF",
+        "field": "text",
+        "delta": "alpha"
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d52453c800188POpiV5phS1fF",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "text",
+          "text": "alpha",
+          "time": { "start": 1798872257480, "end": 1798872257547 }
+        },
+        "time": 1798872257547
+      }
+    },
+    {
+      "type": "message.part.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "part": {
+          "id": "prt_2d524540e0017mX2YRCLOw6ZAA",
+          "reason": "stop",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "type": "step-finish",
+          "tokens": {
+            "total": 8497,
+            "input": 266,
+            "output": 2,
+            "reasoning": 37,
+            "cache": { "write": 0, "read": 8192 }
+          },
+          "cost": 0
+        },
+        "time": 1798872257550
+      }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+          "cost": 0,
+          "tokens": {
+            "total": 8497,
+            "input": 266,
+            "output": 2,
+            "reasoning": 37,
+            "cache": { "write": 0, "read": 8192 }
+          },
+          "modelID": "deepseek-v4.1-flash-free",
+          "providerID": "opencode",
+          "time": { "created": 1798872256349, "completed": 1798872257555 },
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "finish": "stop"
+        }
+      }
+    },
+    {
+      "type": "message.updated",
+      "properties": {
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "info": {
+          "id": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+          "cost": 0,
+          "tokens": {
+            "total": 8497,
+            "input": 266,
+            "output": 2,
+            "reasoning": 37,
+            "cache": { "write": 0, "read": 8192 }
+          },
+          "modelID": "deepseek-v4.1-flash-free",
+          "providerID": "opencode",
+          "time": { "created": 1798872256349, "completed": 1798872257555 },
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "finish": "stop"
+        }
+      }
+    },
+    {
+      "type": "session.status",
+      "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg", "status": { "type": "busy" } }
+    },
+    {
+      "type": "session.status",
+      "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg", "status": { "type": "idle" } }
+    },
+    { "type": "session.idle", "properties": { "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg" } }
+  ],
+  "messages": [
+    {
+      "info": {
+        "id": "msg_2d5244824001ONYIDYBoZN610k",
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "role": "user",
+        "time": { "created": 1798872254500 },
+        "summary": { "diffs": [] },
+        "agent": "build",
+        "model": { "providerID": "opencode", "modelID": "deepseek-v4.1-flash-free" },
+        "system": "Obey requests exactly and briefly."
+      },
+      "parts": [
+        {
+          "id": "prt_2d5244826001yspl5MLzyPS8A2",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d5244824001ONYIDYBoZN610k",
+          "type": "text",
+          "text": "In one reply, first write exactly the sentence 'I will read one.txt.' and then, after that text, call the read tool on one.txt. When you have the result, answer with its content."
+        }
+      ]
+    },
+    {
+      "info": {
+        "id": "msg_2d52448c0001gk1xPGCooRGQ2X",
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "role": "assistant",
+        "time": { "created": 1798872254656, "completed": 1798872256347 },
+        "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+        "modelID": "deepseek-v4.1-flash-free",
+        "providerID": "opencode",
+        "mode": "build",
+        "agent": "build",
+        "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+        "cost": 0,
+        "tokens": {
+          "total": 8401,
+          "input": 6480,
+          "output": 58,
+          "reasoning": 71,
+          "cache": { "read": 1792, "write": 0 }
+        },
+        "finish": "tool-calls"
+      },
+      "parts": [
+        {
+          "id": "prt_2d5244d5a001PCfNVzjtSNZyqt",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "type": "step-start"
+        },
+        {
+          "id": "prt_2d5244d5d001kGxzrnD01WuxjT",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "type": "reasoning",
+          "text": "The user wants me to write exactly the sentence 'I will read one.txt.' and then call the read tool on one.txt. Let me do that. I need to output the text first, then call the tool. In this format, I can put text and tool call in the same reply.\n\nLet me find one.txt in the working directory.",
+          "time": { "start": 1798872255837, "end": 1798872256153 }
+        },
+        {
+          "id": "prt_2d5244e9d001nfQYGKETmp7etH",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "type": "text",
+          "text": "I will read one.txt.",
+          "time": { "start": 1798872256157, "end": 1798872256338 }
+        },
+        {
+          "id": "prt_2d5244ebf001zvRjjVbp2E5db1",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "type": "tool",
+          "callID": "call_99248929054142b0948434b4",
+          "tool": "read",
+          "state": {
+            "status": "completed",
+            "input": { "filePath": "/private/tmp/toybox-rec.3awphM/one.txt" },
+            "output": "<path>/private/tmp/toybox-rec.3awphM/one.txt</path>\n<type>file</type>\n<content>\n1: alpha\n\n(End of file - total 1 lines)\n</content>",
+            "title": "private/tmp/toybox-rec.3awphM/one.txt",
+            "metadata": {
+              "preview": "alpha",
+              "truncated": false,
+              "loaded": [],
+              "display": {
+                "type": "file",
+                "path": "/private/tmp/toybox-rec.3awphM/one.txt",
+                "text": "alpha",
+                "lineStart": 1,
+                "lineEnd": 1,
+                "totalLines": 1,
+                "truncated": false
+              }
+            },
+            "time": { "start": 1798872256314, "end": 1798872256323 }
+          }
+        },
+        {
+          "id": "prt_2d5244f56001FYMMAa14lC1jx8",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d52448c0001gk1xPGCooRGQ2X",
+          "type": "step-finish",
+          "reason": "tool-calls",
+          "cost": 0,
+          "tokens": {
+            "total": 8401,
+            "input": 6480,
+            "output": 58,
+            "reasoning": 71,
+            "cache": { "read": 1792, "write": 0 }
+          }
+        }
+      ]
+    },
+    {
+      "info": {
+        "id": "msg_2d5244f5d001w38P5ILDdGgn35",
+        "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+        "role": "assistant",
+        "time": { "created": 1798872256349, "completed": 1798872257555 },
+        "parentID": "msg_2d5244824001ONYIDYBoZN610k",
+        "modelID": "deepseek-v4.1-flash-free",
+        "providerID": "opencode",
+        "mode": "build",
+        "agent": "build",
+        "path": { "cwd": "/private/tmp/toybox-rec.3awphM", "root": "/" },
+        "cost": 0,
+        "tokens": {
+          "total": 8497,
+          "input": 266,
+          "output": 2,
+          "reasoning": 37,
+          "cache": { "read": 8192, "write": 0 }
+        },
+        "finish": "stop"
+      },
+      "parts": [
+        {
+          "id": "prt_2d5245310001Pi24G5X6g7qYco",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "type": "step-start"
+        },
+        {
+          "id": "prt_2d5245313001AzAQsoHPSZjJXw",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "type": "reasoning",
+          "text": "The user asked: write exactly the sentence 'I will read one.txt.' then call read tool on one.txt. I did that. Now answer with its content: \"alpha\".",
+          "time": { "start": 1798872257299, "end": 1798872257478 }
+        },
+        {
+          "id": "prt_2d52453c800188POpiV5phS1fF",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "type": "text",
+          "text": "alpha",
+          "time": { "start": 1798872257480, "end": 1798872257547 }
+        },
+        {
+          "id": "prt_2d524540e0017mX2YRCLOw6ZAA",
+          "sessionID": "ses_d2adbb7e7ffe9QB3yOhnU3jkIg",
+          "messageID": "msg_2d5244f5d001w38P5ILDdGgn35",
+          "type": "step-finish",
+          "reason": "stop",
+          "cost": 0,
+          "tokens": {
+            "total": 8497,
+            "input": 266,
+            "output": 2,
+            "reasoning": 37,
+            "cache": { "read": 8192, "write": 0 }
+          }
+        }
+      ]
+    }
+  ],
+  "childMessages": {}
+}

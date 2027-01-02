@@ -29,10 +29,15 @@ export function createProjector(
   { takeInput, windows = new Map() }: LiveOptions = {},
 ) {
   const messages = new Map<string, OpenCodeMessage>();
-  const texts = new Map<
-    string,
-    { type: "text" | "reasoning"; content: string; done: boolean; parentToolCallId?: string }
-  >();
+  type Text = {
+    type: "text" | "reasoning";
+    content: string;
+    /** How much of the content has been sent as complete. */
+    committed: number;
+    done: boolean;
+    parentToolCallId?: string;
+  };
+  const texts = new Map<string, Text>();
   const calls = new Map<string, { started: boolean; ended: boolean; output: string }>();
   /** Part IDs by the message and call ID that a question request names. */
   const callParts = new Map<string, string>();
@@ -102,30 +107,45 @@ export function createProjector(
     if (!parent || !info) return [];
     if (info.role === "user") {
       if (parent.parentToolCallId || value.type !== "text" || texts.has(value.id)) return [];
-      texts.set(value.id, { type: "text", content: value.text, done: true });
+      texts.set(value.id, { type: "text", content: value.text, committed: 0, done: true });
       return input(info, [value]);
     }
     if (info.summary) return [];
     if (value.type === "tool") return tool(value, parent);
     if (value.type !== "text" && value.type !== "reasoning") return [];
-    const text = texts.get(value.id) ?? { type: value.type, content: "", done: false, ...parent };
+    const text = texts.get(value.id) ?? {
+      type: value.type,
+      content: "",
+      committed: 0,
+      done: false,
+      ...parent,
+    };
     texts.set(value.id, text);
     if (text.done) return [];
     text.content = value.text;
     if (!value.time?.end) return [];
     text.done = true;
-    return complete(value.id, text, parent);
+    return complete(value.id, text);
   }
 
-  function complete(
-    id: string,
-    { type, content }: { type: "text" | "reasoning"; content: string },
-    parent: { parentToolCallId?: string },
-  ): SessionEvent[] {
+  /** Send what of a text is not yet complete. */
+  function complete(id: string, text: Text): SessionEvent[] {
+    const { type, parentToolCallId } = text;
+    const content = text.content.slice(text.committed);
+    text.committed = text.content.length;
     if (!content) return [];
+    const parent = parentToolCallId ? { parentToolCallId } : {};
     return type === "text"
       ? [{ type: "assistant_message", content, messageId: id, ...parent }]
       : [{ type: "reasoning", content, ...parent }];
+  }
+
+  /** The CLI closes a step's text only after its calls start, but a message's preview must be
+   *  complete before a call joins it, or the reducer would repeat the text after the call. */
+  function completeBeforeCall(): SessionEvent[] {
+    return [...texts].flatMap(([id, text]) =>
+      text.done || text.type !== "text" || text.parentToolCallId ? [] : complete(id, text),
+    );
   }
 
   function delta(session: string, partId: string, content: string): SessionEvent[] {
@@ -159,6 +179,7 @@ export function createProjector(
         : undefined;
     if (!call.started) {
       call.started = true;
+      if (!parent.parentToolCallId) events.push(...completeBeforeCall());
       if (questions) events.push(...startQuestions(id, questions));
       else {
         const { name, arguments: args } = canonicalTool(value);
@@ -199,7 +220,7 @@ export function createProjector(
     if (!id) return { toolCallIds: [], events: [] };
     const call = calls.get(id) ?? { started: false, ended: false, output: "" };
     calls.set(id, call);
-    const events = call.started ? [] : startQuestions(id, questions);
+    const events = call.started ? [] : [...completeBeforeCall(), ...startQuestions(id, questions)];
     call.started = true;
     return { toolCallIds: questions.map((_, index) => questionCallId(id, index)), events };
   }
@@ -210,8 +231,7 @@ export function createProjector(
     for (const [id, text] of texts) {
       if (text.done || text.type !== "text") continue;
       text.done = true;
-      const { parentToolCallId } = text;
-      events.push(...complete(id, text, parentToolCallId ? { parentToolCallId } : {}));
+      events.push(...complete(id, text));
     }
     return events;
   }

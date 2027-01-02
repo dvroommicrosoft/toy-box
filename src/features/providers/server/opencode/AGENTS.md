@@ -47,8 +47,9 @@ configuration can still ask, and is answered with yes.
 `session.fixture.json` holds events and stored messages recorded from CLI 1.19.6, with paths
 rewritten: `tools` (Toy Box tools, steering, Stop, a question, a subagent), `files` (an image,
 todos, edits, failures, a terminal tool, compaction), and `patch` (`apply_patch`, which the CLI
-offers only to GPT models). `session.test.ts` drives the real connection with it and compares the
-result with the history.
+offers only to GPT models). `text.fixture.json` is a reply that writes text before a tool call,
+recorded with free model `opencode/deepseek-v4.1-flash-free`. `session.test.ts` drives the real
+connection with them and compares the result with the history.
 
 An isolated HOME has no login. To dogfood this provider, link the real one's credentials, which
 keeps sessions apart, and unset any `XDG_*` variables, which the CLI honours over HOME:
