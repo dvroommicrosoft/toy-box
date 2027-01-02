@@ -807,6 +807,40 @@ describe("SessionExecution queued messages", () => {
     expect(sent.map(({ clientId }) => clientId)).toEqual(["first", "second", "third"]);
   });
 
+  test("an immediate message waits behind the opening message while its turn sets the model", async () => {
+    const sessionId = "session-immediate-during-opening";
+    cleanUpExecutionAfterTest(sessionId);
+    const modelSet = Promise.withResolvers<void>();
+    const sent: SessionMessage[] = [];
+    let turnOpen = false;
+    const { session, emit } = makeControllableSession({
+      setModel: () => modelSet.promise,
+      send: async (message) => {
+        if (message.immediate && !turnOpen) throw new SessionTurnEndedError("No turn to steer.");
+        sent.push(message);
+        turnOpen = true;
+      },
+    });
+    const execution = createExecution(sessionId, session);
+
+    const opening = execution.deliver({
+      ...userMessage("Opening", "opening"),
+      model: { provider: "codex", name: "gpt-5.5" },
+    });
+    const wake = { ...fileEdit("wake.md", "wake"), immediate: true } as const;
+    expect(await execution.deliver(wake)).toBe("queued");
+    modelSet.resolve();
+    expect(await opening).toBe("started");
+    expect(sent.map(({ clientId }) => clientId)).toEqual(["opening"]);
+
+    emit({ type: "user_message", content: "Opening", clientId: "opening" });
+    turnOpen = false;
+    emit({ type: "end", reason: "idle" });
+    await settle();
+    expect(sent.map(({ clientId }) => clientId)).toEqual(["opening", "wake"]);
+    expect(sent[1]).not.toHaveProperty("immediate");
+  });
+
   test("drains the queue on idle: sends, accepts, then finishes when empty", async () => {
     cleanUpExecutionAfterTest("session-drain");
 
