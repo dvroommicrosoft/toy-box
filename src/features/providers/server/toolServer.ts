@@ -26,7 +26,7 @@ export function serveTools(registration: Registration) {
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
-    fetch: handleToolRequest,
+    fetch: async (request) => nativeResponse(await handleToolRequest(request)),
   });
   return {
     url: `http://127.0.0.1:${listener.server.port}/mcp`,
@@ -42,18 +42,17 @@ export async function stopToolServer(): Promise<void> {
   await server?.stop(true);
 }
 
-/** Bun.serve takes only its own Response, and Vite's dev server replaces the global one with a
- *  look-alike that inherits from it. */
-async function handleToolRequest(request: Request): Promise<Response> {
-  const response = await answerToolRequest(request);
-  let NativeResponse = Response;
-  while (Object.getPrototypeOf(NativeResponse).prototype)
-    NativeResponse = Object.getPrototypeOf(NativeResponse);
-  const { body, status, headers } = response;
-  return new NativeResponse(body, { status, headers });
+// Nitro replaces the global Response with srvx's NodeResponse, which Bun.serve rejects, so each
+// reply is rebuilt with the native class it extends.
+function nativeResponse(response: Response): Response {
+  let Native: typeof Response = globalThis.Response;
+  while (Object.getPrototypeOf(Native)?.prototype) Native = Object.getPrototypeOf(Native);
+  if (response.constructor === Native) return response;
+  const { body, status, statusText, headers } = response;
+  return new Native(body, { status, statusText, headers });
 }
 
-async function answerToolRequest(request: Request): Promise<Response> {
+async function handleToolRequest(request: Request): Promise<Response> {
   const token = request.headers.get("authorization")?.replace(/^Bearer /, "");
   const registration = token ? registrations.get(token) : undefined;
   if (!registration) return new Response(null, { status: 401 });

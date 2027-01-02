@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { NodeResponse } from "srvx/node";
 import { z } from "zod";
 import { serveTools, stopToolServer } from "./toolServer";
 
@@ -48,25 +49,7 @@ test("the MCP server serves a session's tools to its token alone and reports ter
 
 test("answers under a dev server that replaces the global Response", async () => {
   const Native = globalThis.Response;
-  // As srvx's does: it inherits Response without being one that Bun.serve accepts.
-  class Replaced {
-    #native: Response;
-    constructor(body?: ConstructorParameters<typeof Native>[0], init?: ResponseInit) {
-      this.#native = new Native(body, init);
-    }
-    get status() {
-      return this.#native.status;
-    }
-    get headers() {
-      return this.#native.headers;
-    }
-    get body() {
-      return this.#native.body;
-    }
-  }
-  Object.setPrototypeOf(Replaced, Native);
-  Object.setPrototypeOf(Replaced.prototype, Native.prototype);
-  globalThis.Response = Replaced as unknown as typeof Response;
+  globalThis.Response = NodeResponse as unknown as typeof Response;
   try {
     const { url, authorization } = serveTools({ tools: [], onTerminal() {} });
     const list = await fetch(url, {
