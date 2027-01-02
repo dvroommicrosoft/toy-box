@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { nativeModelId, parseModelId, parseModels } from "./models";
 import { serveAgyTools, stopAgyTools } from "./tools";
+import { NodeResponse } from "srvx/node";
 import { z } from "zod";
 
 // `agy models` output, agy 1.6.7.
@@ -31,6 +32,20 @@ test("each model is listed once with its efforts, which select a native model ag
 });
 
 test("the MCP server serves a session's tools to its token alone and reports terminal ones", async () => {
+  await expectToolRoundTrip();
+});
+
+test("the MCP server answers while Nitro's srvx NodeResponse replaces the global Response", async () => {
+  const { Response } = globalThis;
+  globalThis.Response = NodeResponse as unknown as typeof Response;
+  try {
+    await expectToolRoundTrip();
+  } finally {
+    globalThis.Response = Response;
+  }
+});
+
+async function expectToolRoundTrip() {
   const terminated: string[] = [];
   const { address, dispose } = serveAgyTools({
     tools: [
@@ -67,4 +82,4 @@ test("the MCP server serves a session's tools to its token alone and reports ter
   dispose();
   expect((await call("tools/list", {})).status).toBe(401);
   await stopAgyTools();
-});
+}

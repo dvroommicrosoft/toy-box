@@ -25,7 +25,7 @@ export function serveAgyTools(registration: Registration) {
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
-    fetch: handleAgyToolRequest,
+    fetch: async (request) => nativeResponse(await handleAgyToolRequest(request)),
   });
   const address: McpServerAddress = {
     type: "http",
@@ -41,6 +41,16 @@ export async function stopAgyTools(): Promise<void> {
   const { server } = listener;
   listener.server = undefined;
   await server?.stop(true);
+}
+
+// Nitro replaces the global Response with srvx's NodeResponse, which Bun.serve rejects, so each
+// reply is rebuilt with the native class it extends.
+function nativeResponse(response: Response): Response {
+  let Native: typeof Response = globalThis.Response;
+  while (Object.getPrototypeOf(Native)?.prototype) Native = Object.getPrototypeOf(Native);
+  if (response.constructor === Native) return response;
+  const { body, status, statusText, headers } = response;
+  return new Native(body, { status, statusText, headers });
 }
 
 async function handleAgyToolRequest(request: Request): Promise<Response> {
