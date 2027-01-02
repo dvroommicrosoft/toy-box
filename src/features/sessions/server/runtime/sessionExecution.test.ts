@@ -703,6 +703,27 @@ describe("SessionExecution abort", () => {
 
     expect(abort).toHaveBeenCalledTimes(1);
   });
+
+  test("a Stop while the opening turn sets its model never sends the message", async () => {
+    const sessionId = "session-abort-during-model-switch";
+    cleanUpExecutionAfterTest(sessionId);
+    const modelSet = Promise.withResolvers<void>();
+    const send = mock(async (_message: SessionMessage) => {});
+    const execution = createExecution(
+      sessionId,
+      makeFakeSession({ setModel: () => modelSet.promise, send }),
+    );
+
+    const opening = execution.deliver({
+      ...userMessage("Opening", "opening"),
+      model: { provider: "codex", name: "gpt-5.5" },
+    });
+    await execution.abort();
+    modelSet.resolve();
+
+    expect(await opening).toBe("started");
+    expect(send).not.toHaveBeenCalled();
+  });
 });
 
 describe("SessionExecution queued messages", () => {

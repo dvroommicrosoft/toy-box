@@ -342,6 +342,9 @@ export class SessionExecution {
         } finally {
           this.#settingModel = false;
         }
+        // A Stop while the model was being set found no provider turn to abort and already
+        // finished this execution, so sending now would start a turn nothing shows or stops.
+        if (this.#abortRequested) return;
       }
 
       await this.connection.send(message);
