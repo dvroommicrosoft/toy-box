@@ -3,6 +3,7 @@ import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
 import { claudeProvider } from "./claude/provider";
 import { agyProvider } from "./agy/provider";
+import { opencodeProvider } from "./opencode/provider";
 import * as cli from "./cli";
 import type { Model } from "../model";
 import * as workspaceSettings from "@workspace/server/state/settings";
@@ -84,6 +85,13 @@ test("provider rows carry installed versions and enablement", async () => {
       enabled: false,
     },
     { id: "agy", name: agyProvider.name, status: "ready", version: "1.0.0", enabled: true },
+    {
+      id: "opencode",
+      name: opencodeProvider.name,
+      status: "ready",
+      version: "1.0.0",
+      enabled: true,
+    },
   ]);
 });
 
@@ -221,16 +229,22 @@ test("enablement gates discovery and toggling reuses each provider's model cache
       },
     ]),
   }));
-  expect((await listModels()).map(({ provider }) => provider)).toEqual(["copilot", "codex", "agy"]);
+  expect((await listModels()).map(({ provider }) => provider)).toEqual([
+    "copilot",
+    "codex",
+    "agy",
+    "opencode",
+  ]);
   expect((await listSessions()).map(({ providerId }) => providerId)).toEqual([
     "copilot",
     "codex",
     "agy",
+    "opencode",
   ]);
   expect(readers[2]!.models).not.toHaveBeenCalled();
   expect(readers[2]!.sessions).not.toHaveBeenCalled();
 
-  disabledProviders.push("copilot", "codex", "agy");
+  disabledProviders.push("copilot", "codex", "agy", "opencode");
   expect(await listModels()).toEqual([]);
   expect(await listSessions()).toEqual([]);
   disabledProviders.length = 0;
@@ -239,6 +253,7 @@ test("enablement gates discovery and toggling reuses each provider's model cache
     "codex",
     "claude",
     "agy",
+    "opencode",
   ]);
   for (const reader of readers) expect(reader.models).toHaveBeenCalledTimes(1);
 });

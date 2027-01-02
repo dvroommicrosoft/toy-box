@@ -15,6 +15,7 @@ import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
 import { claudeProvider } from "./claude/provider";
 import { agyProvider } from "./agy/provider";
+import { opencodeProvider } from "./opencode/provider";
 import { scriptedProvider } from "./scripted/provider";
 
 export const sessionProviders: readonly SessionProvider[] = [
@@ -22,6 +23,7 @@ export const sessionProviders: readonly SessionProvider[] = [
   codexProvider,
   claudeProvider,
   agyProvider,
+  opencodeProvider,
   // Development only: lets a dogfood instance run turns without a provider login.
   ...(process.env.TOY_BOX_SCRIPTED_PROVIDER === "1" ? [scriptedProvider] : []),
 ];

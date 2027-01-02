@@ -2,9 +2,14 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 // Where a CLI's own installer puts it, which a server started outside a shell may lack on PATH.
-const INSTALL_DIRECTORIES: Record<string, string> = { agy: ".local/bin" };
+const INSTALL_DIRECTORIES: Record<string, string> = {
+  agy: ".local/bin",
+  opencode: ".opencode/bin",
+};
 
-// Provider IDs name their CLIs, which all support --version and update. The deploy preflight passes
+const UPDATE_COMMANDS: Record<string, string> = { opencode: "upgrade" };
+
+// Provider IDs name their CLIs, which all support --version and an update command. The deploy preflight passes
 // the environment the next server will inherit.
 export function findCli(
   providerId: string,
@@ -31,7 +36,7 @@ export async function readVersion(providerId: string): Promise<string> {
 
 export async function updateProvider(providerId: string) {
   const before = await readVersion(providerId);
-  await runCommand(providerId, "update");
+  await runCommand(providerId, UPDATE_COMMANDS[providerId] ?? "update");
   const version = await readVersion(providerId);
   return { version, updated: version !== before };
 }
