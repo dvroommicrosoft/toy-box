@@ -1,6 +1,7 @@
 ## 📅 v0.4.18 (unreleased)
 
 - Toy Box now supports Google Antigravity: with the `agy` CLI installed and signed in, its Gemini models appear in the model picker for sessions and channels. Antigravity runs tools without asking for permission, doesn't support rewind or rename, and gives up on a Toy Box tool call after 3 minutes.
+- Toy Box now supports OpenCode: with the `opencode` CLI (1.x) installed and signed in to at least one service, the models of every service you set up there appear in the model picker for sessions and channels. OpenCode runs tools without asking for permission, and your existing OpenCode sessions show up in the sidebar. OpenCode 2.x isn't supported yet.
 - New channels now preselect the newest Copilot astra model (`gpt-<version>-astra`) for their lead, or your default model when Copilot offers no astra model. Editing a channel keeps the model it has.
 - Updating Copilot in Settings now switches Toy Box to the new Copilot version right away, so its new models appear without a restart. Running turns finish first, and your sessions and channels carry on with the new version.
 - Updating Codex in Settings now does the same: Toy Box switches to the new Codex version once no Codex turn runs, so its new models appear without a restart.

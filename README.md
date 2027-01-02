@@ -8,7 +8,7 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
 
 ## Features
 
-- **Supports GitHub Copilot, OpenAI Codex, Claude Code, and Google Antigravity:** Use an installed CLI with its existing login. Choose the provider in the model picker; sessions, tools, skills, and workflows share the same workspace.
+- **Supports GitHub Copilot, OpenAI Codex, Claude Code, Google Antigravity, and OpenCode:** Use an installed CLI with its existing login. Choose the provider in the model picker; sessions, tools, skills, and workflows share the same workspace.
 
 - **Live, multi-device sessions:** Start or resume work from desktop or mobile, watch and steer it from every connected client, answer agent questions, manage queued follow-ups, and pin important sessions or archive finished ones.
 
@@ -41,6 +41,7 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
    - [Codex CLI](https://developers.openai.com/codex/cli/)
    - [Claude Code](https://code.claude.com/docs/en/setup)
    - [Google Antigravity CLI](https://antigravity.google) (`agy`, 1.6.7+)
+   - [OpenCode](https://opencode.ai) (1.19.6+, not yet 2.x)
 1. Install Toy Box: `npm install -g @lostintangent/toy-box` (or `bun add -g`, etc.). It runs on Apple silicon Macs, and on Linux or WSL2.
 
    Linux needs a glibc distribution, such as Ubuntu, Debian, or Fedora. WSL2 support is in preview. Keep your WSL projects in the Linux filesystem rather than under `/mnt/c`, where edits made from Windows don't reach Toy Box's live file views. On WSL2, open `http://localhost:3000` in a Windows browser, and install Tailscale on Windows and run `tailscale serve` (below) there rather than inside WSL.

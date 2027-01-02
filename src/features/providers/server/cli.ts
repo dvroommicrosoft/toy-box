@@ -9,8 +9,8 @@ const INSTALL_DIRECTORIES: Record<string, string> = {
 
 const UPDATE_COMMANDS: Record<string, string> = { opencode: "upgrade" };
 
-// Provider IDs name their CLIs, which all support --version and an update command. The deploy preflight passes
-// the environment the next server will inherit.
+// Provider IDs name their CLIs, which all support --version and an update command. The deploy
+// preflight passes the environment the next server will inherit.
 export function findCli(
   providerId: string,
   env: Record<string, string | undefined> = process.env,
