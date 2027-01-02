@@ -7,7 +7,7 @@ import * as cli from "./cli";
 import type { Model } from "../model";
 import * as workspaceSettings from "@workspace/server/state/settings";
 import { DEFAULT_SETTINGS } from "@workspace/model/config/settings";
-import { getProblems } from "@workspace/server/state/problems";
+import { getProblems, resolveProblems } from "@workspace/server/state/problems";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import {
   getProviderCatalog,
@@ -31,11 +31,14 @@ beforeEach(() => {
   spyOn(cli, "isInstalled").mockReturnValue(false);
   for (const provider of sessionProviders) {
     spyOn(provider, "isSignedIn").mockResolvedValue(true);
+    // A real discovery depends on the host's CLIs and can settle during a later test.
+    spyOn(provider, "listModels").mockResolvedValue([]);
     spyOn(provider, "stop").mockResolvedValue();
   }
 });
 afterEach(async () => {
   await stopProviders();
+  resolveProblems("provider");
   mock.restore();
 });
 
