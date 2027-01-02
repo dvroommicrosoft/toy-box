@@ -10,6 +10,9 @@ import { z } from "zod";
 /** The operation was not submitted; reacquiring the connection is safe. */
 export class SessionConnectionUnavailableError extends Error {}
 
+/** An immediate message found no running turn to steer, so it must start the next turn. */
+export class SessionTurnEndedError extends Error {}
+
 /** The provider has no history for this session. */
 export class SessionNotFoundError extends Error {
   constructor(sessionId: string) {
@@ -78,6 +81,8 @@ export interface SessionConnection {
    */
   abort(): Promise<void>;
   disconnect(): Promise<void>;
+  /** The native turn currently running, for diagnostics only. */
+  activeTurnId?(): string | undefined;
   /** Copilot holds one handle per session, so an open session renames through it. */
   rename?(name: string, automatic?: true): Promise<boolean>;
 }

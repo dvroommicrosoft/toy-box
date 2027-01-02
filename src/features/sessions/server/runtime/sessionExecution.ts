@@ -7,7 +7,7 @@
 // Client-provided message identity is correlated separately when the provider
 // echoes sent inputs.
 
-import type { SessionConnection } from "@providers/server/provider";
+import { SessionTurnEndedError, type SessionConnection } from "@providers/server/provider";
 import {
   evictConnection,
   evictConnectionIfStale,
@@ -74,6 +74,11 @@ export class SessionExecution {
   readonly #backgroundAgents = new Set<string>();
   #lastProviderEventAt = Date.now();
   #quietLogged = false;
+  // An idle end arrived while a submission was in flight. Draining then would race it, so the
+  // submission's completion settles the end instead.
+  #endPending = false;
+  // Steers the provider accepted mid-turn, by clientId, which it may never echo if the turn ends.
+  readonly #steers = new Set<string>();
 
   constructor(
     sessionId: string,
@@ -135,7 +140,10 @@ export class SessionExecution {
       return "started";
     }
 
-    const queuedMessage = message.immediate && this.#isSubmitting ? deferMessage(message) : message;
+    const queuedMessage =
+      message.immediate && (this.#isSubmitting || this.#endPending)
+        ? deferMessage(message)
+        : message;
 
     if (queuedMessage.immediate) {
       this.#emit({ type: "message_queued", message: queuedMessage });
@@ -235,8 +243,9 @@ export class SessionExecution {
     if (hasBlockingSessionQuestion(this.#sessionState)) return false;
     this.#quietLogged = true;
     const { status, queuedMessages } = this.#sessionState;
+    const turn = this.connection.activeTurnId?.() ?? "none";
     console.warn(
-      `Session ${this.sessionId} (native ${this.connection.nativeId}): ${status} with no provider events for ${formatMinutes(quietMs)}, ${queuedMessages.length} queued.`,
+      `Session ${this.sessionId} (native ${this.connection.nativeId}): ${status} with no provider events for ${formatMinutes(quietMs)}, ${queuedMessages.length} queued (head ${queuedMessages[0]?.status ?? "none"}, submitting ${this.#isSubmitting}, end pending ${this.#endPending}, provider turn ${turn}).`,
     );
     return true;
   }
@@ -352,7 +361,10 @@ export class SessionExecution {
     if (event.type === "end") {
       if (event.reason === "error") {
         if (!this.#abortRequested) this.finish("error", event.error);
+      } else if (this.#isSubmitting) {
+        this.#endPending = true;
       } else {
+        this.#requeueUnechoed();
         void this.#drainMessageQueue(true);
       }
       return;
@@ -375,6 +387,16 @@ export class SessionExecution {
       await this.#submitMessage(messageFromQueue(queuedMessage));
     } catch {
       // #startTurn already finished the execution; this runs from a floating SDK handler.
+    }
+  }
+
+  /** A steer the provider accepted but never echoed was not recorded by the turn that ended, so
+   *  it returns to the queue, in place, to start the next turn. */
+  #requeueUnechoed(): void {
+    for (const queued of this.#sessionState.queuedMessages) {
+      if (queued.status === "submitted" && this.#steers.delete(queued.clientId)) {
+        this.#emit({ type: "message_queued", message: deferMessage(messageFromQueue(queued)) });
+      }
     }
   }
 
@@ -436,6 +458,7 @@ export class SessionExecution {
 
   /** Submit a message already in the queue. */
   async #submitMessage(message: SessionMessage): Promise<void> {
+    let turnEnded = false;
     this.#emit({
       type: "message_status_changed",
       clientId: message.clientId,
@@ -443,6 +466,7 @@ export class SessionExecution {
     });
     try {
       if (message.immediate) {
+        this.#steers.add(message.clientId);
         await this.connection.send(message);
       } else {
         await this.#startTurn(message);
@@ -453,6 +477,7 @@ export class SessionExecution {
         status: "submitted",
       });
     } catch (error) {
+      turnEnded = error instanceof SessionTurnEndedError;
       if (
         message.immediate &&
         !this.#abortRequested &&
@@ -465,9 +490,17 @@ export class SessionExecution {
           message: deferMessage(message),
         });
       }
-      throw error;
+      // A steer that missed its turn becomes the next turn instead of failing its sender.
+      if (!turnEnded || this.#abortRequested) throw error;
     } finally {
-      if (this.#sessionState.status === "background") void this.#drainMessageQueue();
+      turnEnded ||= this.#endPending;
+      this.#endPending = false;
+      if (turnEnded) {
+        this.#requeueUnechoed();
+        void this.#drainMessageQueue(true);
+      } else if (this.#sessionState.status === "background") {
+        void this.#drainMessageQueue();
+      }
     }
   }
 }

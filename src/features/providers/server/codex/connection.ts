@@ -1,4 +1,7 @@
-import { SessionConnectionUnavailableError } from "@providers/server/provider";
+import {
+  SessionConnectionUnavailableError,
+  SessionTurnEndedError,
+} from "@providers/server/provider";
 import type { ModelConfiguration } from "@providers/model";
 import type { SessionEvent, SessionMessage, SessionSkill } from "@sessions/model";
 import type { SessionQuestionAnswer } from "@sessions/model/protocol";
@@ -78,13 +81,21 @@ export class CodexConnection implements SessionConnection {
     if (message.immediate) {
       await this.#starting?.promise;
       const turn = this.#turns.get(this.nativeId);
-      if (!turn) throw new Error("The Codex turn has ended. Send this message as a new turn.");
-      await this.rpc.request("turn/steer", {
-        threadId: this.nativeId,
-        expectedTurnId: turn.id,
-        clientUserMessageId: message.clientId,
-        input,
-      });
+      if (!turn) throw new SessionTurnEndedError("The Codex turn has ended.");
+      try {
+        await this.rpc.request("turn/steer", {
+          threadId: this.nativeId,
+          expectedTurnId: turn.id,
+          clientUserMessageId: message.clientId,
+          input,
+        });
+      } catch (error) {
+        // Codex rejects a steer for a turn that completed while the request was in flight.
+        if (this.#turns.get(this.nativeId) !== turn) {
+          throw new SessionTurnEndedError("The Codex turn has ended.", { cause: error });
+        }
+        throw error;
+      }
     } else {
       const starting = (this.#starting = Promise.withResolvers());
       const request = this.rpc.request("turn/start", {
@@ -102,6 +113,10 @@ export class CodexConnection implements SessionConnection {
       });
       await request;
     }
+  }
+
+  activeTurnId(): string | undefined {
+    return this.#turns.get(this.nativeId)?.id;
   }
 
   async setModel(model: ModelConfiguration): Promise<void> {

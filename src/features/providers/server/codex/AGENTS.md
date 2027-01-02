@@ -19,6 +19,8 @@ thread IDs, which Sessions binds to the public IDs it reserved before creation.
   projects it for snapshots; the connection also uses it to resolve rewind boundaries.
 - `connection.ts` owns one native thread attachment, model selection, turn identity,
   steering, interruption, question batches, tool invocation, and ordered delivery.
+  An immediate send finding no running root turn, or a `turn/steer` rejected because its turn
+  completed, throws `SessionTurnEndedError`; the runtime then starts that message as the next turn.
   Browser subscriptions never own this connection or stop its execution.
 - `provider.ts` registers the supplied tools once as native functions in the `toy_box`
   namespace, deferring all but `alwaysLoad` tools. Codex retains their definitions on resume; the connection

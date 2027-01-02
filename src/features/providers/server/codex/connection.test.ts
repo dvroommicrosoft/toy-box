@@ -10,6 +10,7 @@ import {
 import type { SessionEvent, SessionMessage } from "@sessions/model";
 import {
   SessionConnectionUnavailableError,
+  SessionTurnEndedError,
   type SessionConfiguration,
 } from "@providers/server/provider";
 import { CodexConnection } from "./connection";
@@ -160,7 +161,7 @@ test("a late turn/start response never reactivates a completed Codex turn", asyn
   await connection.send({ role: "user", clientId: "first", content: "Start" });
   await expect(
     connection.send({ role: "user", clientId: "steer", content: "Late", immediate: true }),
-  ).rejects.toThrow("turn has ended");
+  ).rejects.toBeInstanceOf(SessionTurnEndedError);
   expect(written.some(({ method }) => method === "turn/steer")).toBe(false);
 });
 
@@ -668,6 +669,62 @@ test("native tools answer with their text and terminate after native completion"
   });
   expect(invoked).toHaveLength(2);
   await connection.abort();
+});
+
+test("a wake after a terminal tool's interrupted turn starts a new turn instead of steering", async () => {
+  const terminal = { name: "finish_test", isTerminal: true, handler: async () => "Accepted" };
+  const { connection, notify, callTool, written } = setup([terminal]);
+  const wake = (clientId: string, immediate?: true): SessionMessage => ({
+    role: "user",
+    clientId,
+    content: "Wake",
+    ...(immediate ? { immediate } : {}),
+  });
+  notify("turn/started", { turn });
+  await callTool("valid", "finish_test", {});
+  notify("item/completed", {
+    turnId: turn.id,
+    item: {
+      type: "dynamicToolCall",
+      id: "valid-call",
+      namespace: "toy_box",
+      tool: "finish_test",
+      arguments: {},
+      status: "completed",
+      contentItems: [{ type: "inputText", text: "Accepted" }],
+      success: true,
+      durationMs: null,
+    },
+  });
+  notify("turn/completed", { turn: { ...turn, status: "interrupted" } });
+  expect(connection.activeTurnId()).toBeUndefined();
+
+  await expect(connection.send(wake("late", true))).rejects.toBeInstanceOf(SessionTurnEndedError);
+  expect(written.some(({ method }) => method === "turn/steer")).toBe(false);
+
+  await connection.send(wake("next"));
+  expect(written.at(-1)).toMatchObject({ method: "turn/start" });
+});
+
+test("a steer rejected after its turn completed reports the turn ended, and a live turn steers", async () => {
+  const { connection, notify, rpc, written } = setup();
+  notify("turn/started", { turn });
+  await connection.send({ role: "user", clientId: "live", content: "Now", immediate: true });
+  expect(written.at(-1)).toMatchObject({
+    method: "turn/steer",
+    params: { expectedTurnId: turn.id },
+  });
+
+  const request = rpc.request.bind(rpc);
+  const failing = spyOn(rpc, "request").mockImplementation((method, params) => {
+    if (method !== "turn/steer") return request(method, params);
+    notify("turn/completed", { turn: { ...turn, status: "interrupted" } });
+    return Promise.reject(new Error("expected turn mismatch"));
+  });
+  onTestFinished(() => failing.mockRestore());
+  await expect(
+    connection.send({ role: "user", clientId: "racing", content: "Late", immediate: true }),
+  ).rejects.toBeInstanceOf(SessionTurnEndedError);
 });
 
 test("a failed terminal interrupt ends the turn with its message", async () => {

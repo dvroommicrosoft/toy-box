@@ -361,7 +361,8 @@ status, and startup clears working statuses left behind by inactive executions. 
 clears active status and its projected activity reaction, or leaves a waiting status, optionally
 with a [follow-up](#scheduled-wakes). It is a terminal tool, so its successful result ends the turn,
 though Copilot first waits for a sync shell called in the same batch. Every wake reaches a working
-agent as an immediate message, which its provider takes up at its next step. When such a turn ends
+agent as an immediate message, which its provider takes up at its next step. A wake that misses
+the turn's end becomes the agent's next turn instead of failing. When such a turn ends
 while the agent's background shell from an earlier turn still runs, the Copilot CLI holds a wake
 that arrived during it until that shell exits; the [Copilot connection](../providers/server/copilot/AGENTS.md)
 notices the stall within seconds and sends the held wakes again. The Sessions runtime logs a session
