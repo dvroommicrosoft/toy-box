@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SessionTurnEndedError } from "@providers/server/provider";
 import { applySessionEvent, createInitialSessionState } from "@sessions/model/reducer";
 import type { SessionEvent } from "@sessions/model";
 import { AgyClient } from "./client";
@@ -86,6 +87,27 @@ test("a steered turn ends once, and Stop cancels the running one", async () => {
     Array(4).fill({ type: "end", reason: "idle" }),
   );
   expect(written.filter(({ method }) => method === "session/cancel")).toHaveLength(1);
+});
+
+test("a steer that finds no running turn reports the turn ended, and starts nothing", async () => {
+  const written: { method?: string }[] = [];
+  const client = new AgyClient(
+    (line) => written.push(JSON.parse(line)),
+    async () => {},
+  );
+  const connection = new AgyConnection(client, "agy-ended", undefined, false, { dispose() {} });
+  const events: SessionEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+
+  await expect(
+    connection.send({ role: "user", clientId: "late", content: "Late", immediate: true }),
+  ).rejects.toBeInstanceOf(SessionTurnEndedError);
+  expect(written).toEqual([]);
+  expect(events).toEqual([]);
+
+  await connection.send({ role: "user", clientId: "late", content: "Late" });
+  expect(written).toMatchObject([{ method: "session/prompt" }]);
+  await connection.disconnect();
 });
 
 test("history takes times and the model from the transcript", () => {
