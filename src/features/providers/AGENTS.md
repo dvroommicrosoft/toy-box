@@ -33,10 +33,11 @@ listed below.
   a minute, so a slow or failed read affects only its own row. The plan's name sits beside the
   version, with its limits beneath.
   `server/cli.ts` owns installation checks through `Bun.which(providerId)`, falling back to
-  `~/.local/bin` for `agy`, and the shared `--version` and `update` commands. A provider that runs inside Toy Box sets `version` instead: it is always
-  installed, reports that version, and refuses Update. Updates compare versions before and after; unchanged does not prove an
-  installation is current (some installers require manual updates). Restart Toy Box to use an
-  updated Claude runtime; Copilot's CLI and Codex's app-server are replaced by Update itself.
+  `~/.local/bin` for `agy`, and the shared `--version` and `update` commands. A provider that runs
+  inside Toy Box sets `version` instead: it is always installed, reports that version, and refuses
+  Update. Updates compare versions before and after; unchanged does not prove an installation is
+  current (some installers require manual updates). Restart Toy Box to use an updated Claude
+  runtime; Update itself replaces the processes of Copilot, Codex, and Antigravity.
 - `server/provider.ts` defines `SessionProvider`, `SessionConnection`, and the configuration
   supplied by Sessions. The contract addresses each history by its native ID, and a connection
   exposes the one it runs; Sessions maps public IDs to native ones.
@@ -76,8 +77,9 @@ listed below.
   choices; the HTTP entry point does not introduce another catalog or cache.
 - `routes/v1/providers.index.ts` lists providers with their status for native clients as
   `{ providers }`, `providers/$providerId.update.ts` runs a provider's CLI update and answers what
-  changed, with `restartRequired` when the provider's running process keeps its old version (Copilot
-  and Codex replace their shared process instead, see Lifecycle), and `providers/$providerId.subscription.ts` reads one provider's subscription.
+  changed, with `restartRequired` when the provider's running process keeps its old version (only
+  Claude's do, see Lifecycle), and `providers/$providerId.subscription.ts` reads one provider's
+  subscription.
 - [`server/copilot/`](server/copilot/AGENTS.md) implements the contract through the
   GitHub Copilot SDK.
 - [`server/codex/`](server/codex/AGENTS.md) implements it through the Codex app-server.
@@ -90,8 +92,8 @@ Sessions consumes the [provider contract](server/provider.ts) for native executi
 owns public IDs, drafts, the binding to native IDs, role policy, tools, instructions, skills,
 artifacts, connection retention, queues, completion, and broadcasts. Providers must not reach into
 the Sessions registry, runtime, persistence, or resource layout. Copilot and Claude reuse the
-public session UUID as their native ID, and Codex allocates its own. Channel Workers arrive as
-ordinary session configuration, so providers receive no Agent-specific protocol.
+public session UUID as their native ID, and Codex and Antigravity allocate their own. Channel
+Workers arrive as ordinary session configuration, so providers receive no Agent-specific protocol.
 
 Every consumer of models, from composers and the palette to Apps, Automations, and Channels, reads
 this one catalog and `ModelConfiguration` through `getModelChoices` or the query hooks. None adds
