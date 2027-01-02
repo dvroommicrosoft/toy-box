@@ -68,6 +68,9 @@ export class SessionExecution {
   // Claimed synchronously before #startTurn awaits so concurrent deliveries
   // cannot both open the execution's first turn.
   #hasOpenedTurn = false;
+  // The opening message starts its turn without entering the queue, so this marks its
+  // submission in flight until the provider has it.
+  #openingTurn = false;
   #abortRequested = false;
   #providerAbort?: Promise<void>;
   #finished = false;
@@ -136,7 +139,13 @@ export class SessionExecution {
 
     if (!this.#hasOpenedTurn) {
       this.#hasOpenedTurn = true;
-      await this.#startTurn(deferMessage(message));
+      this.#openingTurn = true;
+      try {
+        await this.#startTurn(deferMessage(message));
+      } finally {
+        this.#openingTurn = false;
+        this.#settleSubmission(false);
+      }
       return "started";
     }
 
@@ -451,9 +460,12 @@ export class SessionExecution {
     this.#lastProviderEventAt = now;
   }
 
-  /** A queued message is mid-submission, so the next one must wait. */
+  /** A message is mid-submission, so the next one must wait. */
   get #isSubmitting(): boolean {
-    return this.#sessionState.queuedMessages.some(({ status }) => status === "submitting");
+    return (
+      this.#openingTurn ||
+      this.#sessionState.queuedMessages.some(({ status }) => status === "submitting")
+    );
   }
 
   /** Submit a message already in the queue. */
@@ -493,14 +505,19 @@ export class SessionExecution {
       // A steer that missed its turn becomes the next turn instead of failing its sender.
       if (!turnEnded || this.#abortRequested) throw error;
     } finally {
-      turnEnded ||= this.#endPending;
-      this.#endPending = false;
-      if (turnEnded) {
-        this.#requeueUnechoed();
-        void this.#drainMessageQueue(true);
-      } else if (this.#sessionState.status === "background") {
-        void this.#drainMessageQueue();
-      }
+      this.#settleSubmission(turnEnded);
+    }
+  }
+
+  /** Once a submission settles, settle an end it held back, or drain in the background. */
+  #settleSubmission(turnEnded: boolean): void {
+    turnEnded ||= this.#endPending;
+    this.#endPending = false;
+    if (turnEnded) {
+      this.#requeueUnechoed();
+      void this.#drainMessageQueue(true);
+    } else if (this.#sessionState.status === "background") {
+      void this.#drainMessageQueue();
     }
   }
 }
