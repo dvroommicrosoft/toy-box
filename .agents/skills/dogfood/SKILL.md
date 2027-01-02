@@ -17,6 +17,7 @@ Run Toy Box dogfooding scenarios after significant changes and report pass/fail 
 2. Start local runtime and browser sessions:
 
 - Run `env -u COPILOT_HOME -u CODEX_HOME -u CLAUDE_CONFIG_DIR HOME=$(mktemp -d) bun --bun vite dev --port 3101`; never use port 3100, the owner's own server, or `bun dev`, which binds it.
+- An isolated HOME has no signed-in provider. To run turns there, prefix the command with `TOY_BOX_SCRIPTED_PROVIDER=1`, which adds a model that echoes messages and calls the session tools they name (see [Scripted provider](../../../src/features/providers/AGENTS.md#scripted-provider)).
 - Open at least two sessions:
   - `playwright-cli --session tabA open http://localhost:3101`
   - `playwright-cli --session tabB open http://localhost:3101`

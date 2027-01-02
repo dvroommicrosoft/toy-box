@@ -49,11 +49,13 @@ supervisor abstraction, or an alternate execution model.
   end
 
 **The mailbox.** Steering sends a queued user message into the running turn instead of opening a
-turn of its own. A `background` status means the assistant is ready while background work keeps
-the execution alive, so queued input drains without finishing it. An idle end during a submission
-waits for it to settle rather than draining past it, and a steer the provider accepted but never
-echoed, or one rejected with `SessionTurnEndedError`, returns to the queue and starts the next turn
-instead of leaving the execution running with no provider turn.
+turn of its own. A `background` status means the assistant is ready while background work keeps the
+execution alive, so queued input drains without finishing it. An immediate message that arrives
+while another submission is in flight, or while the opening turn sets its model, queues behind it
+rather than steering a turn the provider hasn't started. An idle end during a submission waits for
+it to settle rather than draining past it, and a steer the provider accepted but never echoed, or
+one rejected with `SessionTurnEndedError`, returns to the queue and starts the next turn instead of
+leaving the execution running with no provider turn.
 
 **Artifacts.** Files' artifact watcher outlives every execution. A live stream learns of artifact
 changes through canonical events, and an idle snapshot lists its files when loaded, so streams
@@ -71,7 +73,7 @@ themselves.
 5. **Wait** for completion. `waitForSessions` covers the announced, live, or latest persisted execution for each session ID; a delivery receipt binds a supervisor to the exact execution it started.
 6. **Control** by renaming, steering or cancelling queued input, aborting, rewinding an idle conversation, deleting, or applying worktree operations.
 
-Control is a category, not one runtime method. Abort, queue steering, and queue cancellation act on live execution, waiting for one still starting, so a Stop during a start lets it open its turn and then stops it, and a send that fails because a Stop or deletion ended its turn doesn't fail or retry the delivery; rename and worktree commands delegate through the session API to the registry or resource owner described in the state guide. Deletion removes owned sessions, then settles any live execution once it starts, then hands resource teardown to the registry. Rewind resolves the selected user-message timestamp against the provider's current rewind boundaries, removes that root user turn and every later conversation event while preserving files, and lets the provider reject a concurrent busy session. Queue status supplies the submission claim shared by normal draining and steering; steering uses the provider connection without opening another turn boundary.
+Control is a category, not one runtime method. Abort, queue steering, and queue cancellation act on live execution, waiting for one still starting, so a Stop during a start lets it open its turn and then stops it, a Stop while a turn sets its model keeps that turn's message from reaching the provider, and a send that fails because a Stop or deletion ended its turn doesn't fail or retry the delivery; rename and worktree commands delegate through the session API to the registry or resource owner described in the state guide. Deletion removes owned sessions, then settles any live execution once it starts, then hands resource teardown to the registry. Rewind resolves the selected user-message timestamp against the provider's current rewind boundaries, removes that root user turn and every later conversation event while preserving files, and lets the provider reject a concurrent busy session. Queue status supplies the submission claim shared by normal draining and steering; steering uses the provider connection without opening another turn boundary.
 
 Once a session has turn-bearing history, resume is not a separate operation. Delivering to an idle session resumes its persisted provider connection; delivering to an active session queues. Callers do not choose whether a new turn starts or a message enters the active mailbox, though an active user delivery may request immediate dispatch.
 
@@ -81,7 +83,7 @@ Callers create, recreate, or deliver without subscribing, and subscribe separate
 
 `SessionExecution` is the live runtime for one session. It owns the provider connection instance, canonical state, queued messages, completion waiters, and event log for that execution lifetime.
 
-**Quiet sessions.** A model call or a tool can run for minutes without a provider event, so the runtime never stops a quiet execution. Once a minute, Sessions' startup sweeps the live executions, and one with no provider event for `QUIET_SESSION_LOG_MS` (10 minutes) logs a warning naming its session ID, native ID, status, and queued count, unless a blocking question holds it. It logs once per quiet stretch, then logs how long the gap lasted when events resume, so a session that looked stuck leaves evidence of when and how long.
+**Quiet sessions.** A model call or a tool can run for minutes without a provider event, so the runtime never stops a quiet execution. Once a minute, Sessions' startup sweeps the live executions, and one with no provider event for `QUIET_SESSION_LOG_MS` (10 minutes) logs a warning naming its session ID, native ID, status, queued count, and where the queue and turn stand (the queue head's status, whether a submission or an end is pending, and the provider's turn ID, which only Codex reports), unless a blocking question holds it. It logs once per quiet stretch, then logs how long the gap lasted when events resume, so a session that looked stuck leaves evidence of when and how long.
 
 A managed feature may run work before its execution exists. `expectSessionCompletion` lets that work's completion answer ID-based waits from before publication and retains its settlement briefly, so a caller cannot miss an execution that starts, finishes, and is deleted quickly. A later execution of the session replaces it for new waits. The [Workers feature](../../../workers/AGENTS.md) owns the admission and lifetime policy that uses this capability.
 

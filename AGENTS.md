@@ -36,7 +36,7 @@ Features broadcast workspace events, and sync applies them to every workspace ca
 Read them in order for a first pass, or start with the one that owns your change.
 
 - [`src/features/sessions/AGENTS.md`](src/features/sessions/AGENTS.md): the foundational session model, runtime, registry, SDK projection, browser lifecycle, and presentation
-- [`src/features/providers/AGENTS.md`](src/features/providers/AGENTS.md): the native provider contract, catalogs, Copilot, Codex, and Claude implementations, and history projection
+- [`src/features/providers/AGENTS.md`](src/features/providers/AGENTS.md): the native provider contract, catalogs, Copilot, Codex, Claude, and Antigravity implementations, and history projection
 - [`src/features/channels/AGENTS.md`](src/features/channels/AGENTS.md): durable shared message buses, membership cursors, delivery policy, artifacts, and channel presentation
 - [`src/features/push/AGENTS.md`](src/features/push/AGENTS.md): install registrations, opaque topic subscriptions, lazy publication, and APNs delivery
 - [`src/features/workspace/AGENTS.md`](src/features/workspace/AGENTS.md): TanStack application composition, the shared update plane, the server resource, pane identity, and layout

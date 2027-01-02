@@ -68,6 +68,9 @@ export class SessionExecution {
   // Claimed synchronously before #startTurn awaits so concurrent deliveries
   // cannot both open the execution's first turn.
   #hasOpenedTurn = false;
+  // The opening message isn't queued, so this holds immediate messages behind it until the
+  // provider has it.
+  #settingModel = false;
   #abortRequested = false;
   #providerAbort?: Promise<void>;
   #finished = false;
@@ -333,7 +336,15 @@ export class SessionExecution {
         message.model &&
         !areModelConfigurationsEqual(message.model, this.#sessionState.model)
       ) {
-        await this.connection.setModel(message.model);
+        this.#settingModel = true;
+        try {
+          await this.connection.setModel(message.model);
+        } finally {
+          this.#settingModel = false;
+        }
+        // A Stop while the model was being set found no provider turn to abort and already
+        // finished this execution, so sending now would start a turn nothing shows or stops.
+        if (this.#abortRequested) return;
       }
 
       await this.connection.send(message);
@@ -451,9 +462,12 @@ export class SessionExecution {
     this.#lastProviderEventAt = now;
   }
 
-  /** A queued message is mid-submission, so the next one must wait. */
+  /** A message is mid-submission, so the next one must wait. */
   get #isSubmitting(): boolean {
-    return this.#sessionState.queuedMessages.some(({ status }) => status === "submitting");
+    return (
+      this.#settingModel ||
+      this.#sessionState.queuedMessages.some(({ status }) => status === "submitting")
+    );
   }
 
   /** Submit a message already in the queue. */

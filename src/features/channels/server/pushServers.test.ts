@@ -369,22 +369,35 @@ test("no respawn once the channel's servers close or its directory changes", asy
   const respawns = scheduleRespawns(() => 50);
   const closed = await respawningChannel();
   const moved = await respawningChannel();
+  const kept = await respawningChannel();
   const closing = { id: "channel-8", directory: closed.directory };
   const moving = { id: "channel-9", directory: moved.directory };
+  const keeping = { id: "channel-12", directory: kept.directory };
   const warned = spyOn(console, "warn").mockImplementation(() => {});
   try {
-    const [closingTools, movingTools] = await Promise.all([
+    const [closingTools, movingTools, keepingTools] = await Promise.all([
       channelPushServerAgentConfiguration(closing, () => {}),
       channelPushServerAgentConfiguration(moving, () => {}),
+      channelPushServerAgentConfiguration(keeping, () => {}),
     ]);
-    await Promise.all([
-      callTool(closingTools.tools, "phoenix_exit"),
-      callTool(movingTools.tools, "phoenix_exit"),
-    ]);
-    await respawns.scheduled(2);
+    // Each channel closes in the turn its respawn is scheduled, so however slowly a loaded machine
+    // runs, the respawn can't come due while the channel still has its servers.
+    await callTool(closingTools.tools, "phoenix_exit");
+    await respawns.scheduled(1);
     await closeChannelPushServers(closing.id);
+    await callTool(movingTools.tools, "phoenix_exit");
+    await respawns.scheduled(2);
     await channelPushServerAgentConfiguration({ id: moving.id }, () => {});
-    await Bun.sleep(150);
+    // The kept channel's respawn comes due after the cancelled ones would have, so a cancelled
+    // respawn that ran would have spawned its server first. A server counts its start before it
+    // loads the SDK, so once the kept one has connected, such a server would have counted too.
+    await callTool(keepingTools.tools, "phoenix_exit");
+    await respawns.scheduled(3);
+    const respawned = await eventually(
+      () => channelPushServerAgentConfiguration(keeping, () => {}),
+      ({ instructions }) => instructions?.includes("Start 2.") ?? false,
+    );
+    expect(respawned.instructions).toContain("Start 2.");
     expect([await closed.startCount(), await moved.startCount()]).toEqual([1, 1]);
   } finally {
     warned.mockRestore();

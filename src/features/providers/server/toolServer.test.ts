@@ -51,7 +51,7 @@ test("answers under a dev server that replaces the global Response", async () =>
   // As srvx's does: it inherits Response without being one that Bun.serve accepts.
   class Replaced {
     #native: Response;
-    constructor(body?: Bun.BodyInit | null, init?: ResponseInit) {
+    constructor(body?: ConstructorParameters<typeof Native>[0], init?: ResponseInit) {
       this.#native = new Native(body, init);
     }
     get status() {
