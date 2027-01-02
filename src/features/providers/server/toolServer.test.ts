@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
-import { serveAcpTools, stopAcpTools } from "./tools";
+import { serveTools, stopToolServer } from "./toolServer";
 
 test("the MCP server serves a session's tools to its token alone and reports terminal ones", async () => {
   const terminated: string[] = [];
-  const { address, dispose } = serveAcpTools({
+  const {
+    url,
+    authorization: own,
+    dispose,
+  } = serveTools({
     tools: [
       {
         name: "finish",
@@ -17,8 +21,8 @@ test("the MCP server serves a session's tools to its token alone and reports ter
     onTerminal: (name) => terminated.push(name),
     toolMeta: { "test/alwaysLoad": true },
   });
-  const call = (method: string, params: object, authorization = address.headers[0]!.value) =>
-    fetch(address.url, {
+  const call = (method: string, params: object, authorization = own) =>
+    fetch(url, {
       method: "POST",
       headers: {
         authorization,
@@ -39,5 +43,5 @@ test("the MCP server serves a session's tools to its token alone and reports ter
 
   dispose();
   expect((await call("tools/list", {})).status).toBe(401);
-  await stopAcpTools();
+  await stopToolServer();
 });

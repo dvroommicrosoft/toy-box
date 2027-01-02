@@ -6,11 +6,11 @@ import {
 import { providerRefusal } from "@providers/server/refusal";
 import type { SessionEvent, SessionMessage } from "@sessions/model";
 import type { SessionQuestionAnswer } from "@sessions/model/protocol";
-import type { AcpClient } from "../acp/client";
+import type { AgyClient } from "./client";
 import { decodeInput, encodeInput } from "./messages";
 import { nativeModelId } from "./models";
 import { agyTool, createAgyProjector, questionCallId } from "./projector";
-import type { AcpRequest, ElicitationProperty, SessionNotification } from "../acp/protocol";
+import type { AcpRequest, ElicitationProperty, SessionNotification } from "./protocol";
 
 /** One question in an elicitation, which takes every answer in one response. */
 type PendingQuestion = {
@@ -32,7 +32,7 @@ export class AgyConnection implements SessionConnection {
   #disconnected = false;
 
   constructor(
-    private readonly client: AcpClient,
+    private readonly client: AgyClient,
     readonly nativeId: string,
     private model: ModelConfiguration | undefined,
     private readonly allowUserQuestions: boolean,

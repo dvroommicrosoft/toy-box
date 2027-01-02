@@ -1,11 +1,10 @@
-// ACP takes tools only as MCP servers, so one loopback HTTP server serves every session's Toy Box
-// tools, and each session's bearer token selects its own.
+// Toy Box's tools for CLIs that take them only as MCP servers. One loopback HTTP server serves every
+// such session, and each session's bearer token selects its own tools.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { getProcessValue, sharedMap } from "@/shared/server/processState";
-import { toolInputSchema, type SessionConfiguration } from "../provider";
-import type { McpServer as McpServerAddress } from "./protocol";
+import { toolInputSchema, type SessionConfiguration } from "./provider";
 
 type Registration = {
   tools: SessionConfiguration["tools"];
@@ -14,12 +13,12 @@ type Registration = {
   toolMeta?: Record<string, unknown>;
 };
 
-const registrations = sharedMap<Registration>("acp-tools");
-const listener = getProcessValue("acp-tool-server", () => ({
+const registrations = sharedMap<Registration>("mcp-tools");
+const listener = getProcessValue("mcp-tool-server", () => ({
   server: undefined as ReturnType<typeof Bun.serve> | undefined,
 }));
 
-export function serveAcpTools(registration: Registration) {
+export function serveTools(registration: Registration) {
   const token = crypto.randomUUID();
   registrations.set(token, registration);
   // Tools can wait on other sessions, so requests never idle out.
@@ -29,16 +28,14 @@ export function serveAcpTools(registration: Registration) {
     idleTimeout: 0,
     fetch: handleToolRequest,
   });
-  const address: McpServerAddress = {
-    type: "http",
-    name: "toybox",
+  return {
     url: `http://127.0.0.1:${listener.server.port}/mcp`,
-    headers: [{ name: "Authorization", value: `Bearer ${token}` }],
+    authorization: `Bearer ${token}`,
+    dispose: () => void registrations.delete(token),
   };
-  return { address, dispose: () => void registrations.delete(token) };
 }
 
-export async function stopAcpTools(): Promise<void> {
+export async function stopToolServer(): Promise<void> {
   registrations.clear();
   const { server } = listener;
   listener.server = undefined;

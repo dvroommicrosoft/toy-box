@@ -4,7 +4,7 @@ import type { SessionEvent, SessionQuestionBase, ToolCall } from "@sessions/mode
 import type { Attachment } from "@/shared/attachments/model";
 import { decodeInput } from "./messages";
 import { parseModelId } from "./models";
-import type { AcpToolCall, SessionUpdate } from "../acp/protocol";
+import type { AcpToolCall, SessionUpdate } from "./protocol";
 
 /** What replay omits and the transcript records, each list in native order. */
 export type AgyHistoryDetails = {

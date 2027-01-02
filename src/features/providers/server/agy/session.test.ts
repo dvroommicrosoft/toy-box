@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { applySessionEvent, createInitialSessionState } from "@sessions/model/reducer";
 import type { SessionEvent } from "@sessions/model";
-import { AcpClient } from "../acp/client";
-import { agyAgent } from "./agent";
+import { AgyClient } from "./client";
 import { AgyConnection } from "./connection";
 import { parseTranscript, projectReplay } from "./history";
-import type { SessionUpdate } from "../acp/protocol";
+import type { SessionUpdate } from "./protocol";
 // Wire traffic and transcript steps recorded from agy 1.6.7.
 import fixture from "./session.fixture.json";
 
@@ -22,8 +21,7 @@ type Wire = {
 /** Drive a connection with the recorded traffic, returning what it emitted and wrote. */
 async function replayLive(sessionId: string, wire: Wire[]) {
   const written: { id?: number; method?: string; result?: unknown }[] = [];
-  const client = new AcpClient(
-    agyAgent,
+  const client = new AgyClient(
     (line) => written.push(JSON.parse(line)),
     async () => {},
   );

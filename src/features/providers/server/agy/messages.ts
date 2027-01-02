@@ -1,7 +1,7 @@
 import type { SessionEvent, SessionMessage } from "@sessions/model";
 import { decodeSystemMessage, encodeSystemMessage } from "@sessions/model/systemMessages";
 import type { Attachment } from "@/shared/attachments/model";
-import type { ContentBlock } from "../acp/protocol";
+import type { ContentBlock } from "./protocol";
 
 /** History keeps a prompt's text as one message, so a system message's display is its first line. */
 export function encodeInput(message: SessionMessage): ContentBlock[] {

@@ -3,11 +3,10 @@ import { join } from "node:path";
 import type { ProviderSubscription } from "@providers/model";
 import type { SessionConfiguration, SessionProvider } from "@providers/server/provider";
 import { findCli } from "@providers/server/cli";
+import { serveTools, stopToolServer } from "@providers/server/toolServer";
 import type { SessionSkill } from "@sessions/model";
 import { userEnvironment } from "@/shared/server/userEnvironment";
-import { AcpClient, replaceOutdatedAcpClients, stopAcpClients } from "../acp/client";
-import { serveAcpTools, stopAcpTools } from "../acp/tools";
-import { agyAgent } from "./agent";
+import { AgyClient, replaceOutdatedAgyClients, stopAgyClients } from "./client";
 import { AgyConnection } from "./connection";
 import {
   listAgySessions,
@@ -61,10 +60,10 @@ export const agyProvider: SessionProvider = {
     const { exitCode, output } = await runAgy(["conversations", "clean", "--yes", nativeId]);
     if (exitCode && !output.includes(`"${nativeId}" not found`)) throw new Error(output.trim());
   },
-  adoptInstalledVersion: (version) => replaceOutdatedAcpClients(agyAgent.id, version),
+  adoptInstalledVersion: replaceOutdatedAgyClients,
   async stop() {
-    await stopAcpClients(agyAgent.id);
-    await stopAcpTools();
+    await stopAgyClients();
+    await stopToolServer();
   },
 };
 
@@ -73,9 +72,9 @@ async function connect(
   nativeId: string | undefined,
   configuration: SessionConfiguration,
 ): Promise<AgyConnection> {
-  const client = await AcpClient.start(agyAgent, configuration.directory);
+  const client = await AgyClient.start(configuration.directory);
   let connection: AgyConnection | undefined;
-  const tools = serveAcpTools({
+  const tools = serveTools({
     tools: configuration.tools,
     onTerminal: (name) => connection?.terminate(name),
     // A deferred tool costs the model a file read to learn its schema, so every one is loaded.
@@ -84,7 +83,14 @@ async function connect(
   try {
     const setup = {
       cwd: configuration.directory,
-      mcpServers: [tools.address],
+      mcpServers: [
+        {
+          type: "http" as const,
+          name: "toybox",
+          url: tools.url,
+          headers: [{ name: "Authorization", value: tools.authorization }],
+        },
+      ],
       _meta: {
         antigravity: { systemPrompt: { append: await systemPrompt(configuration) } },
       },
@@ -148,8 +154,8 @@ async function listSkills(skillDirectories: readonly string[]): Promise<SessionS
   return skills;
 }
 
-async function withClient<T>(read: (client: AcpClient) => Promise<T>): Promise<T> {
-  const client = await AcpClient.start(agyAgent);
+async function withClient<T>(read: (client: AgyClient) => Promise<T>): Promise<T> {
+  const client = await AgyClient.start();
   try {
     return await read(client);
   } finally {
