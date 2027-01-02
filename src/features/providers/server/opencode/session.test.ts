@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { applySessionEvent, createInitialSessionState } from "@sessions/model/reducer";
 import type { SessionEvent } from "@sessions/model";
+import { SessionTurnEndedError } from "@providers/server/provider";
 import { OpenCodeClient } from "./client";
 import { OpenCodeConnection } from "./connection";
 import { projectHistory } from "./projector";
@@ -195,6 +196,15 @@ test("a terminal tool stops the turn once its result is recorded, without an err
   expect(events.filter(({ type }) => type === "end")).toEqual(
     Array(3).fill({ type: "end", reason: "idle" }),
   );
+});
+
+test("a steer that finds no running turn is handed back to start the next one", async () => {
+  const { client, connection } = connect("ses_1");
+
+  await expect(
+    connection.send({ role: "user", content: "Hi", clientId: "a", immediate: true }),
+  ).rejects.toBeInstanceOf(SessionTurnEndedError);
+  expect(client.requests).toEqual([]);
 });
 
 const status = (sessionID: string, type: "busy" | "retry"): OpenCodeEvent => ({

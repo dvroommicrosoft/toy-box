@@ -1,6 +1,7 @@
 import type { ModelConfiguration } from "@providers/model";
 import {
   SessionConnectionUnavailableError,
+  SessionTurnEndedError,
   type SessionConnection,
 } from "@providers/server/provider";
 import type { SessionEvent, SessionMessage } from "@sessions/model";
@@ -82,7 +83,7 @@ export class OpenCodeConnection implements SessionConnection {
     if (this.#disconnected || this.client.closed)
       throw new SessionConnectionUnavailableError("OpenCode session disconnected.");
     if (message.immediate && !this.#turn)
-      throw new Error("The OpenCode turn has ended. Send this message as a new turn.");
+      throw new SessionTurnEndedError("The OpenCode turn has ended.");
     const started = !this.#turn;
     const turn = (this.#turn ??= {
       done: Promise.withResolvers<void>(),
